@@ -9,55 +9,17 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
-import { Route as RadarRouteImport } from './routes/radar'
-import { Route as PremiumRouteImport } from './routes/premium'
-import { Route as NewsRouteImport } from './routes/news'
-import { Route as GamesRouteImport } from './routes/games'
-import { Route as ApiRouteImport } from './routes/api'
-import { Route as AlertsRouteImport } from './routes/alerts'
-import { Route as AdminRouteImport } from './routes/admin'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AlertsRouteImport } from './routes/alerts'
+import { Route as NewsRouteImport } from './routes/news'
+import { Route as RadarRouteImport } from './routes/radar'
+import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as NewsIdRouteImport } from './routes/news.$id'
-import { Route as ApiSubscriptionCheckRouteImport } from './routes/api.subscription-check'
-import { Route as ApiKeysRouteImport } from './routes/api.keys'
-import { Route as ApiCheckoutRouteImport } from './routes/api.checkout'
-import { Route as ApiBillingPortalRouteImport } from './routes/api.billing-portal'
 import { Route as ApiPublicDonateRouteImport } from './routes/api.public.donate'
-import { Route as ApiKeysRevokeRouteImport } from './routes/api.keys.revoke'
-import { Route as ApiPublicV1MinutecastRouteImport } from './routes/api.public.v1.minutecast'
-import { Route as ApiPublicV1CurrentRouteImport } from './routes/api.public.v1.current'
-import { Route as ApiPublicV1AlertsRouteImport } from './routes/api.public.v1.alerts'
-import { Route as ApiPublicV1ForecastDailyRouteImport } from './routes/api.public.v1.forecast.daily'
 
-const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
-  id: '/sitemap.xml',
-  path: '/sitemap.xml',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const RadarRoute = RadarRouteImport.update({
-  id: '/radar',
-  path: '/radar',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PremiumRoute = PremiumRouteImport.update({
-  id: '/premium',
-  path: '/premium',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const NewsRoute = NewsRouteImport.update({
-  id: '/news',
-  path: '/news',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const GamesRoute = GamesRouteImport.update({
-  id: '/games',
-  path: '/games',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiRoute = ApiRouteImport.update({
-  id: '/api',
-  path: '/api',
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AlertsRoute = AlertsRouteImport.update({
@@ -65,14 +27,19 @@ const AlertsRoute = AlertsRouteImport.update({
   path: '/alerts',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AdminRoute = AdminRouteImport.update({
-  id: '/admin',
-  path: '/admin',
+const NewsRoute = NewsRouteImport.update({
+  id: '/news',
+  path: '/news',
   getParentRoute: () => rootRouteImport,
 } as any)
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+const RadarRoute = RadarRouteImport.update({
+  id: '/radar',
+  path: '/radar',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
+  id: '/sitemap.xml',
+  path: '/sitemap.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
 const NewsIdRoute = NewsIdRouteImport.update({
@@ -80,248 +47,86 @@ const NewsIdRoute = NewsIdRouteImport.update({
   path: '/$id',
   getParentRoute: () => NewsRoute,
 } as any)
-const ApiSubscriptionCheckRoute = ApiSubscriptionCheckRouteImport.update({
-  id: '/subscription-check',
-  path: '/subscription-check',
-  getParentRoute: () => ApiRoute,
-} as any)
-const ApiKeysRoute = ApiKeysRouteImport.update({
-  id: '/keys',
-  path: '/keys',
-  getParentRoute: () => ApiRoute,
-} as any)
-const ApiCheckoutRoute = ApiCheckoutRouteImport.update({
-  id: '/checkout',
-  path: '/checkout',
-  getParentRoute: () => ApiRoute,
-} as any)
-const ApiBillingPortalRoute = ApiBillingPortalRouteImport.update({
-  id: '/billing-portal',
-  path: '/billing-portal',
-  getParentRoute: () => ApiRoute,
-} as any)
 const ApiPublicDonateRoute = ApiPublicDonateRouteImport.update({
-  id: '/public/donate',
-  path: '/public/donate',
-  getParentRoute: () => ApiRoute,
+  id: '/api/public/donate',
+  path: '/api/public/donate',
+  getParentRoute: () => rootRouteImport,
 } as any)
-const ApiKeysRevokeRoute = ApiKeysRevokeRouteImport.update({
-  id: '/revoke',
-  path: '/revoke',
-  getParentRoute: () => ApiKeysRoute,
-} as any)
-const ApiPublicV1MinutecastRoute = ApiPublicV1MinutecastRouteImport.update({
-  id: '/public/v1/minutecast',
-  path: '/public/v1/minutecast',
-  getParentRoute: () => ApiRoute,
-} as any)
-const ApiPublicV1CurrentRoute = ApiPublicV1CurrentRouteImport.update({
-  id: '/public/v1/current',
-  path: '/public/v1/current',
-  getParentRoute: () => ApiRoute,
-} as any)
-const ApiPublicV1AlertsRoute = ApiPublicV1AlertsRouteImport.update({
-  id: '/public/v1/alerts',
-  path: '/public/v1/alerts',
-  getParentRoute: () => ApiRoute,
-} as any)
-const ApiPublicV1ForecastDailyRoute =
-  ApiPublicV1ForecastDailyRouteImport.update({
-    id: '/public/v1/forecast/daily',
-    path: '/public/v1/forecast/daily',
-    getParentRoute: () => ApiRoute,
-  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/admin': typeof AdminRoute
   '/alerts': typeof AlertsRoute
-  '/api': typeof ApiRouteWithChildren
-  '/games': typeof GamesRoute
   '/news': typeof NewsRouteWithChildren
-  '/premium': typeof PremiumRoute
   '/radar': typeof RadarRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
-  '/api/billing-portal': typeof ApiBillingPortalRoute
-  '/api/checkout': typeof ApiCheckoutRoute
-  '/api/keys': typeof ApiKeysRouteWithChildren
-  '/api/subscription-check': typeof ApiSubscriptionCheckRoute
   '/news/$id': typeof NewsIdRoute
-  '/api/keys/revoke': typeof ApiKeysRevokeRoute
   '/api/public/donate': typeof ApiPublicDonateRoute
-  '/api/public/v1/alerts': typeof ApiPublicV1AlertsRoute
-  '/api/public/v1/current': typeof ApiPublicV1CurrentRoute
-  '/api/public/v1/minutecast': typeof ApiPublicV1MinutecastRoute
-  '/api/public/v1/forecast/daily': typeof ApiPublicV1ForecastDailyRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/admin': typeof AdminRoute
   '/alerts': typeof AlertsRoute
-  '/api': typeof ApiRouteWithChildren
-  '/games': typeof GamesRoute
   '/news': typeof NewsRouteWithChildren
-  '/premium': typeof PremiumRoute
   '/radar': typeof RadarRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
-  '/api/billing-portal': typeof ApiBillingPortalRoute
-  '/api/checkout': typeof ApiCheckoutRoute
-  '/api/keys': typeof ApiKeysRouteWithChildren
-  '/api/subscription-check': typeof ApiSubscriptionCheckRoute
   '/news/$id': typeof NewsIdRoute
-  '/api/keys/revoke': typeof ApiKeysRevokeRoute
   '/api/public/donate': typeof ApiPublicDonateRoute
-  '/api/public/v1/alerts': typeof ApiPublicV1AlertsRoute
-  '/api/public/v1/current': typeof ApiPublicV1CurrentRoute
-  '/api/public/v1/minutecast': typeof ApiPublicV1MinutecastRoute
-  '/api/public/v1/forecast/daily': typeof ApiPublicV1ForecastDailyRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/admin': typeof AdminRoute
   '/alerts': typeof AlertsRoute
-  '/api': typeof ApiRouteWithChildren
-  '/games': typeof GamesRoute
   '/news': typeof NewsRouteWithChildren
-  '/premium': typeof PremiumRoute
   '/radar': typeof RadarRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
-  '/api/billing-portal': typeof ApiBillingPortalRoute
-  '/api/checkout': typeof ApiCheckoutRoute
-  '/api/keys': typeof ApiKeysRouteWithChildren
-  '/api/subscription-check': typeof ApiSubscriptionCheckRoute
   '/news/$id': typeof NewsIdRoute
-  '/api/keys/revoke': typeof ApiKeysRevokeRoute
   '/api/public/donate': typeof ApiPublicDonateRoute
-  '/api/public/v1/alerts': typeof ApiPublicV1AlertsRoute
-  '/api/public/v1/current': typeof ApiPublicV1CurrentRoute
-  '/api/public/v1/minutecast': typeof ApiPublicV1MinutecastRoute
-  '/api/public/v1/forecast/daily': typeof ApiPublicV1ForecastDailyRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/admin'
     | '/alerts'
-    | '/api'
-    | '/games'
     | '/news'
-    | '/premium'
     | '/radar'
     | '/sitemap.xml'
-    | '/api/billing-portal'
-    | '/api/checkout'
-    | '/api/keys'
-    | '/api/subscription-check'
     | '/news/$id'
-    | '/api/keys/revoke'
     | '/api/public/donate'
-    | '/api/public/v1/alerts'
-    | '/api/public/v1/current'
-    | '/api/public/v1/minutecast'
-    | '/api/public/v1/forecast/daily'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/admin'
     | '/alerts'
-    | '/api'
-    | '/games'
     | '/news'
-    | '/premium'
     | '/radar'
     | '/sitemap.xml'
-    | '/api/billing-portal'
-    | '/api/checkout'
-    | '/api/keys'
-    | '/api/subscription-check'
     | '/news/$id'
-    | '/api/keys/revoke'
     | '/api/public/donate'
-    | '/api/public/v1/alerts'
-    | '/api/public/v1/current'
-    | '/api/public/v1/minutecast'
-    | '/api/public/v1/forecast/daily'
   id:
     | '__root__'
     | '/'
-    | '/admin'
     | '/alerts'
-    | '/api'
-    | '/games'
     | '/news'
-    | '/premium'
     | '/radar'
     | '/sitemap.xml'
-    | '/api/billing-portal'
-    | '/api/checkout'
-    | '/api/keys'
-    | '/api/subscription-check'
     | '/news/$id'
-    | '/api/keys/revoke'
     | '/api/public/donate'
-    | '/api/public/v1/alerts'
-    | '/api/public/v1/current'
-    | '/api/public/v1/minutecast'
-    | '/api/public/v1/forecast/daily'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  AdminRoute: typeof AdminRoute
   AlertsRoute: typeof AlertsRoute
-  ApiRoute: typeof ApiRouteWithChildren
-  GamesRoute: typeof GamesRoute
   NewsRoute: typeof NewsRouteWithChildren
-  PremiumRoute: typeof PremiumRoute
   RadarRoute: typeof RadarRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
+  ApiPublicDonateRoute: typeof ApiPublicDonateRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/sitemap.xml': {
-      id: '/sitemap.xml'
-      path: '/sitemap.xml'
-      fullPath: '/sitemap.xml'
-      preLoaderRoute: typeof SitemapDotxmlRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/radar': {
-      id: '/radar'
-      path: '/radar'
-      fullPath: '/radar'
-      preLoaderRoute: typeof RadarRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/premium': {
-      id: '/premium'
-      path: '/premium'
-      fullPath: '/premium'
-      preLoaderRoute: typeof PremiumRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/news': {
-      id: '/news'
-      path: '/news'
-      fullPath: '/news'
-      preLoaderRoute: typeof NewsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/games': {
-      id: '/games'
-      path: '/games'
-      fullPath: '/games'
-      preLoaderRoute: typeof GamesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api': {
-      id: '/api'
-      path: '/api'
-      fullPath: '/api'
-      preLoaderRoute: typeof ApiRouteImport
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/alerts': {
@@ -331,18 +136,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AlertsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/admin': {
-      id: '/admin'
-      path: '/admin'
-      fullPath: '/admin'
-      preLoaderRoute: typeof AdminRouteImport
+    '/news': {
+      id: '/news'
+      path: '/news'
+      fullPath: '/news'
+      preLoaderRoute: typeof NewsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+    '/radar': {
+      id: '/radar'
+      path: '/radar'
+      fullPath: '/radar'
+      preLoaderRoute: typeof RadarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sitemap.xml': {
+      id: '/sitemap.xml'
+      path: '/sitemap.xml'
+      fullPath: '/sitemap.xml'
+      preLoaderRoute: typeof SitemapDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/news/$id': {
@@ -352,115 +164,15 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof NewsIdRouteImport
       parentRoute: typeof NewsRoute
     }
-    '/api/subscription-check': {
-      id: '/api/subscription-check'
-      path: '/subscription-check'
-      fullPath: '/api/subscription-check'
-      preLoaderRoute: typeof ApiSubscriptionCheckRouteImport
-      parentRoute: typeof ApiRoute
-    }
-    '/api/keys': {
-      id: '/api/keys'
-      path: '/keys'
-      fullPath: '/api/keys'
-      preLoaderRoute: typeof ApiKeysRouteImport
-      parentRoute: typeof ApiRoute
-    }
-    '/api/checkout': {
-      id: '/api/checkout'
-      path: '/checkout'
-      fullPath: '/api/checkout'
-      preLoaderRoute: typeof ApiCheckoutRouteImport
-      parentRoute: typeof ApiRoute
-    }
-    '/api/billing-portal': {
-      id: '/api/billing-portal'
-      path: '/billing-portal'
-      fullPath: '/api/billing-portal'
-      preLoaderRoute: typeof ApiBillingPortalRouteImport
-      parentRoute: typeof ApiRoute
-    }
     '/api/public/donate': {
       id: '/api/public/donate'
-      path: '/public/donate'
+      path: '/api/public/donate'
       fullPath: '/api/public/donate'
       preLoaderRoute: typeof ApiPublicDonateRouteImport
-      parentRoute: typeof ApiRoute
-    }
-    '/api/keys/revoke': {
-      id: '/api/keys/revoke'
-      path: '/revoke'
-      fullPath: '/api/keys/revoke'
-      preLoaderRoute: typeof ApiKeysRevokeRouteImport
-      parentRoute: typeof ApiKeysRoute
-    }
-    '/api/public/v1/minutecast': {
-      id: '/api/public/v1/minutecast'
-      path: '/public/v1/minutecast'
-      fullPath: '/api/public/v1/minutecast'
-      preLoaderRoute: typeof ApiPublicV1MinutecastRouteImport
-      parentRoute: typeof ApiRoute
-    }
-    '/api/public/v1/current': {
-      id: '/api/public/v1/current'
-      path: '/public/v1/current'
-      fullPath: '/api/public/v1/current'
-      preLoaderRoute: typeof ApiPublicV1CurrentRouteImport
-      parentRoute: typeof ApiRoute
-    }
-    '/api/public/v1/alerts': {
-      id: '/api/public/v1/alerts'
-      path: '/public/v1/alerts'
-      fullPath: '/api/public/v1/alerts'
-      preLoaderRoute: typeof ApiPublicV1AlertsRouteImport
-      parentRoute: typeof ApiRoute
-    }
-    '/api/public/v1/forecast/daily': {
-      id: '/api/public/v1/forecast/daily'
-      path: '/public/v1/forecast/daily'
-      fullPath: '/api/public/v1/forecast/daily'
-      preLoaderRoute: typeof ApiPublicV1ForecastDailyRouteImport
-      parentRoute: typeof ApiRoute
+      parentRoute: typeof rootRouteImport
     }
   }
 }
-
-interface ApiKeysRouteChildren {
-  ApiKeysRevokeRoute: typeof ApiKeysRevokeRoute
-}
-
-const ApiKeysRouteChildren: ApiKeysRouteChildren = {
-  ApiKeysRevokeRoute: ApiKeysRevokeRoute,
-}
-
-const ApiKeysRouteWithChildren =
-  ApiKeysRoute._addFileChildren(ApiKeysRouteChildren)
-
-interface ApiRouteChildren {
-  ApiBillingPortalRoute: typeof ApiBillingPortalRoute
-  ApiCheckoutRoute: typeof ApiCheckoutRoute
-  ApiKeysRoute: typeof ApiKeysRouteWithChildren
-  ApiSubscriptionCheckRoute: typeof ApiSubscriptionCheckRoute
-  ApiPublicDonateRoute: typeof ApiPublicDonateRoute
-  ApiPublicV1AlertsRoute: typeof ApiPublicV1AlertsRoute
-  ApiPublicV1CurrentRoute: typeof ApiPublicV1CurrentRoute
-  ApiPublicV1MinutecastRoute: typeof ApiPublicV1MinutecastRoute
-  ApiPublicV1ForecastDailyRoute: typeof ApiPublicV1ForecastDailyRoute
-}
-
-const ApiRouteChildren: ApiRouteChildren = {
-  ApiBillingPortalRoute: ApiBillingPortalRoute,
-  ApiCheckoutRoute: ApiCheckoutRoute,
-  ApiKeysRoute: ApiKeysRouteWithChildren,
-  ApiSubscriptionCheckRoute: ApiSubscriptionCheckRoute,
-  ApiPublicDonateRoute: ApiPublicDonateRoute,
-  ApiPublicV1AlertsRoute: ApiPublicV1AlertsRoute,
-  ApiPublicV1CurrentRoute: ApiPublicV1CurrentRoute,
-  ApiPublicV1MinutecastRoute: ApiPublicV1MinutecastRoute,
-  ApiPublicV1ForecastDailyRoute: ApiPublicV1ForecastDailyRoute,
-}
-
-const ApiRouteWithChildren = ApiRoute._addFileChildren(ApiRouteChildren)
 
 interface NewsRouteChildren {
   NewsIdRoute: typeof NewsIdRoute
@@ -474,14 +186,11 @@ const NewsRouteWithChildren = NewsRoute._addFileChildren(NewsRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  AdminRoute: AdminRoute,
   AlertsRoute: AlertsRoute,
-  ApiRoute: ApiRouteWithChildren,
-  GamesRoute: GamesRoute,
   NewsRoute: NewsRouteWithChildren,
-  PremiumRoute: PremiumRoute,
   RadarRoute: RadarRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
+  ApiPublicDonateRoute: ApiPublicDonateRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

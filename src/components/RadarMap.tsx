@@ -6,7 +6,7 @@ type ApiResp = {
   version: string;
   generated: number;
   host: string;
-  radar: { past: Frame[]; nowcast: Frame[] };
+  radar: { past: Frame[]; nowcast?: Frame[] };
   satellite: { infrared: Frame[] };
 };
 
@@ -21,6 +21,7 @@ type Props = {
   layer?: RadarLayer;
   /** Notify parent of computed nowcast precipitation (0..1 intensity). */
   onNowcast?: (intensity: number, hasRain: boolean) => void;
+  onMinuteCastRadar?: (precipitation: number[]) => void;
   /** Notify parent of satellite-derived cloud cover (0..100 percent). */
   onSatelliteClouds?: (cloudCoverPct: number) => void;
 };
@@ -28,7 +29,19 @@ type Props = {
 const RAINVIEWER_API = "https://api.rainviewer.com/public/weather-maps.json";
 const STATIC_FRAME: Frame = { time: 0, path: "static-live-layer" };
 const STATIC_FRAMES: Frame[] = [STATIC_FRAME];
-const NOAA_WMS: Partial<Record<RadarLayer, { url: string; layers: string; opacity: number; attribution: string }>> = {
+const GLOBAL_WEATHER_TILES: Partial<Record<"temp" | "wind", { path: string; opacity: number; attribution: string }>> = {
+  temp: {
+    path: "tmp2m",
+    opacity: 0.72,
+    attribution: "WeatherAPI global temperature",
+  },
+  wind: {
+    path: "wind",
+    opacity: 0.72,
+    attribution: "WeatherAPI global wind",
+  },
+};
+const NOAA_WMS: Partial<Record<RadarLayer, { url: string; layers: string; style?: string; version?: string; opacity: number; attribution: string }>> = {
   satellite: {
     url: "https://nowcoast.noaa.gov/geoserver/observations/satellite/wms",
     layers: "global_visible_imagery_mosaic",
@@ -46,24 +59,6 @@ const NOAA_WMS: Partial<Record<RadarLayer, { url: string; layers: string; opacit
     layers: "mrms_qpe:rft_1hr",
     opacity: 0.72,
     attribution: "NOAA MRMS precipitation",
-  },
-  temp: {
-    url: "https://nowcoast.noaa.gov/geoserver/ows",
-    layers: "ndfd_temperature:air_temperature",
-    opacity: 0.66,
-    attribution: "NOAA/NWS temperature",
-  },
-  wind: {
-    url: "https://nowcoast.noaa.gov/geoserver/ows",
-    layers: "ndfd_wind:wind_speed",
-    opacity: 0.68,
-    attribution: "NOAA/NWS wind",
-  },
-  lightning: {
-    url: "https://nowcoast.noaa.gov/geoserver/ows",
-    layers: "lightning_detection:ldn_lightning_strike_density",
-    opacity: 0.82,
-    attribution: "NOAA lightning density",
   },
 };
 
@@ -98,22 +93,45 @@ function createOverlayLayer(L: any, host: string, frame: Frame, layer: RadarLaye
   if (wms) {
     return L.tileLayer.wms(wms.url, {
       layers: wms.layers,
+      styles: wms.style ?? "",
       format: "image/png",
       transparent: true,
       opacity: 0,
-      zIndex: 10,
-      version: "1.1.1",
+      pane: "weatherPane",
+      version: wms.version ?? "1.1.1",
       attribution: wms.attribution,
     });
   }
 
-  return L.tileLayer(tileUrl(host, frame.path, layer), { opacity: 0, zIndex: 10, tileSize: 256 });
+  const globalWeather = GLOBAL_WEATHER_TILES[layer as "temp" | "wind"];
+  if (globalWeather) {
+    const now = new Date();
+    const date = now.toISOString().slice(0, 10).replaceAll("-", "");
+    const hour = String(now.getUTCHours()).padStart(2, "0");
+    return L.tileLayer(
+      `https://weathermaps.weatherapi.com/${globalWeather.path}/tiles/${date}${hour}/{z}/{x}/{y}.png`,
+      {
+        opacity: 0,
+        pane: "weatherPane",
+        maxNativeZoom: 6,
+        maxZoom: 12,
+        tileSize: 256,
+        attribution: globalWeather.attribution,
+      },
+    );
+  }
+
+  return L.tileLayer(tileUrl(host, frame.path, layer), {
+    opacity: 0,
+    pane: "weatherPane",
+    tileSize: 256,
+  });
 }
 
 /**
  * Real animated radar/satellite tile layer using RainViewer's free, no-auth
  * API. Tiles are composited over an OpenStreetMap base via Leaflet. Past
- * frames cover ~2 hours; nowcast frames cover up to 30 minutes ahead.
+ * frames cover ~2 hours; MinuteCast extrapolates storm movement from recent scans.
  *
  * In addition to driving the visual, we sample tiles at the user's location:
  *  - radar/precip → MinuteCast precipitation sync (`onNowcast`)
@@ -125,6 +143,7 @@ export default function RadarMap({
   showForecast = false,
   layer = "radar",
   onNowcast,
+  onMinuteCastRadar,
   onSatelliteClouds,
 }: Props) {
   const mapEl = useRef<HTMLDivElement>(null);
@@ -141,8 +160,9 @@ export default function RadarMap({
   const [hover, setHover] = useState<{ lat: number; lon: number } | null>(null);
 
   const useSatellite = layer === "satellite" || layer === "clouds";
-  const useStaticNoaaLayer = Boolean(NOAA_WMS[layer]);
-  const frames = useStaticNoaaLayer ? STATIC_FRAMES : radarFrames;
+  const useGlobalLightningMap = layer === "lightning";
+  const useStaticNoaaLayer = Boolean(NOAA_WMS[layer] || GLOBAL_WEATHER_TILES[layer as "temp" | "wind"] || useGlobalLightningMap);
+  const frames = useGlobalLightningMap ? [] : useStaticNoaaLayer ? STATIC_FRAMES : radarFrames;
 
   // Init Leaflet (CDN) + map
   useEffect(() => {
@@ -163,6 +183,9 @@ export default function RadarMap({
         attributionControl: false,
         scrollWheelZoom: false,
       }).setView([lat, lon], 7);
+      const weatherPane = map.createPane("weatherPane");
+      weatherPane.style.zIndex = "350";
+      weatherPane.style.pointerEvents = "none";
       L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 12,
       }).addTo(map);
@@ -192,8 +215,7 @@ export default function RadarMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lat, lon]);
 
-  // Fetch radar + satellite frame index. Probe both rain (radar nowcast) and
-  // clouds (satellite IR) at the user's location every refresh.
+  // Fetch radar + satellite frames and sample rain and clouds at the selected point.
   useEffect(() => {
     let cancelled = false;
     const load = () => {
@@ -208,12 +230,21 @@ export default function RadarMap({
           setRadarFrames(all);
           setPastCount(past.length);
 
+          if (onMinuteCastRadar) {
+            try {
+              const projection = await projectRadarAtPoint(d.host, past.slice(-2), lat, lon);
+              if (cancelled) return;
+              onMinuteCastRadar(projection);
+            } catch {
+              if (!cancelled) onMinuteCastRadar([]);
+            }
+          }
+
           // Current-condition sync must use the latest observed radar frames,
           // not a future nowcast frame. We require the two most recent
           // observed frames to agree before declaring rain overhead, so a
           // single noisy tile can't lock the app into "raining" forever.
           const recent = past.slice(-2);
-          if (recent.length === 0) recent.push(nowcast[0]!);
           if (onNowcast) {
             try {
               const alphas = await Promise.all(
@@ -244,6 +275,7 @@ export default function RadarMap({
           if (cancelled) return;
           setRadarFrames([]);
           onNowcast?.(0, false);
+          onMinuteCastRadar?.([]);
         });
     };
     load();
@@ -253,7 +285,7 @@ export default function RadarMap({
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [showForecast, lat, lon, onNowcast, onSatelliteClouds]);
+  }, [showForecast, lat, lon, onNowcast, onMinuteCastRadar, onSatelliteClouds]);
 
 
   // Reset frame index when frame source swaps.
@@ -302,13 +334,13 @@ export default function RadarMap({
     });
     Object.entries(layersRef.current).forEach(([key, lyr]: [string, any]) => {
       const isCurrent = key === `${layer}::${frames[idx]?.path}`;
-      const opacity = NOAA_WMS[layer]?.opacity ?? 0.75;
+      const opacity = NOAA_WMS[layer]?.opacity ?? GLOBAL_WEATHER_TILES[layer as "temp" | "wind"]?.opacity ?? 0.75;
       lyr.setOpacity(isCurrent ? opacity : 0);
     });
   }, [idx, frames, host, ready, layer, useStaticNoaaLayer]);
 
   const current = frames[idx];
-  const isForecast = !useSatellite && current ? idx >= pastCount : false;
+  const isForecast = !useStaticNoaaLayer && !useSatellite && current ? idx >= pastCount : false;
   const minutesOffset = current && !useStaticNoaaLayer
     ? Math.round((current.time * 1000 - Date.now()) / 60000)
     : 0;
@@ -330,12 +362,22 @@ export default function RadarMap({
     wind: "WIND SPEED",
     lightning: "LIGHTNING",
   };
-  const attribution = NOAA_WMS[layer]?.attribution ?? "RainViewer";
+  const attribution = NOAA_WMS[layer]?.attribution ?? GLOBAL_WEATHER_TILES[layer as "temp" | "wind"]?.attribution ?? (useGlobalLightningMap ? "Blitzortung.org" : "RainViewer");
+  const lightningMapUrl = `https://map.blitzortung.org/index.php?interactive=0&NavigationControl=0&FullScreenControl=0&Cookies=0&InfoDiv=0&MenuButtonDiv=0&ScaleControl=0&Advertisment=0#6/${lat}/${lon}`;
 
   return (
     <div>
       <div className="rounded-xl overflow-hidden border border-border aspect-[16/9] bg-surface-2 relative">
         <div ref={mapEl} className="w-full h-full" />
+        {useGlobalLightningMap && (
+          <iframe
+            title="Live global lightning map from Blitzortung.org"
+            src={lightningMapUrl}
+            className="absolute inset-0 z-[300] w-full h-full border-0 bg-surface-2"
+            loading="lazy"
+            referrerPolicy="no-referrer"
+          />
+        )}
         <div className="absolute top-3 left-3 chip px-2.5 py-1 text-xs font-mono flex items-center gap-2 z-[400]">
           <span
             className={`size-1.5 rounded-full ${isForecast ? "bg-warning" : "bg-success"} animate-pulse`}
@@ -362,7 +404,7 @@ export default function RadarMap({
           </div>
         )}
         <div className="absolute bottom-2 right-2 text-[9px] font-mono text-muted-foreground bg-background/60 px-1.5 py-0.5 rounded z-[400]">
-          © OpenStreetMap · {attribution}
+          {useGlobalLightningMap ? "Lightning detections: Blitzortung.org" : `© OpenStreetMap · ${attribution}`}
         </div>
       </div>
       <div className="mt-3 flex items-center gap-3 flex-wrap">
@@ -386,7 +428,7 @@ export default function RadarMap({
           disabled={frames.length === 0}
         />
         <span className="font-mono text-xs text-muted-foreground w-16 text-right">
-          {frames.length === 0 ? "loading…" : `${idx + 1}/${frames.length}`}
+          {useGlobalLightningMap ? "LIVE" : frames.length === 0 ? "loading…" : `${idx + 1}/${frames.length}`} 
         </span>
         <div className="chip p-0.5 flex text-[10px] font-mono">
           {[
@@ -407,13 +449,9 @@ export default function RadarMap({
         </div>
       </div>
       <div className="mt-2 flex items-center justify-between text-[10px] font-mono text-muted-foreground">
-        <span>
-          {useStaticNoaaLayer ? `← ${layerLabel[layer].toLowerCase()}` : "← 2 hr observed"}
-        </span>
+        <span>{useGlobalLightningMap ? "global lightning detections" : useStaticNoaaLayer ? layerLabel[layer].toLowerCase() : "2 hr observed"}</span>
         <span className="text-warning">now</span>
-        <span>
-          {useStaticNoaaLayer ? "live NOAA layer" : "+30 min forecast →"}
-        </span>
+        <span>{useGlobalLightningMap ? "community lightning feed" : useStaticNoaaLayer ? "global forecast map" : "+30 min forecast"}</span>
       </div>
     </div>
   );
@@ -432,12 +470,113 @@ function hoverDescriptor(layer: RadarLayer): string {
     case "temp":
       return "Surface air temp";
     case "wind":
-      return "Wind speed (mph)";
+      return "Wind speed";
     case "lightning":
       return "Strike density";
     default:
       return "";
   }
+}
+
+/**
+ * Estimate storm motion from two observed radar scans, then advect the latest
+ * scan over the user's location for the next hour. This is radar extrapolation,
+ * so it does not predict newly developing cells.
+ */
+async function projectRadarAtPoint(
+  host: string,
+  frames: Frame[],
+  lat: number,
+  lon: number,
+): Promise<number[]> {
+  if (frames.length < 2) return [];
+  const z = 6;
+  const n = 2 ** z;
+  const xF = ((lon + 180) / 360) * n;
+  const latRad = (lat * Math.PI) / 180;
+  const yF = ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n;
+  const tileX = Math.floor(xF);
+  const tileY = Math.floor(yF);
+  const px = Math.min(255, Math.max(0, Math.floor((xF - tileX) * 256)));
+  const py = Math.min(255, Math.max(0, Math.floor((yF - tileY) * 256)));
+  const [older, latest] = await Promise.all([
+    loadRadarPixels(host, frames[0]!.path, z, tileX, tileY),
+    loadRadarPixels(host, frames[1]!.path, z, tileX, tileY),
+  ]);
+  if (!older || !latest) return [];
+
+  const radius = 38;
+  let best = { dx: 0, dy: 0, cost: Number.POSITIVE_INFINITY, count: 0 };
+  for (let dy = -10; dy <= 10; dy++) {
+    for (let dx = -10; dx <= 10; dx++) {
+      let cost = 0;
+      let count = 0;
+      for (let y = Math.max(radius, py - radius); y <= Math.min(255 - radius, py + radius); y += 2) {
+        for (let x = Math.max(radius, px - radius); x <= Math.min(255 - radius, px + radius); x += 2) {
+          const a = radarPixel(older, x, y);
+          const b = radarPixel(latest, x + dx, y + dy);
+          if (a > 0 || b > 0) {
+            cost += Math.abs(a - b);
+            count++;
+          }
+        }
+      }
+      if (count >= 6 && cost / count < best.cost / Math.max(1, best.count)) {
+        best = { dx, dy, cost, count };
+      }
+    }
+  }
+
+  const elapsedSeconds = Math.max(60, frames[1]!.time - frames[0]!.time);
+  const scalePerMinute = 60 / elapsedSeconds;
+  const result: number[] = [];
+  for (let minute = 0; minute < 60; minute++) {
+    const x = Math.round(px - best.dx * minute * scalePerMinute);
+    const y = Math.round(py - best.dy * minute * scalePerMinute);
+    const intensity = radarPixel(latest, x, y);
+    result.push(intensity);
+  }
+  return result;
+}
+
+async function loadRadarPixels(
+  host: string,
+  path: string,
+  z: number,
+  x: number,
+  y: number,
+): Promise<Uint8ClampedArray | null> {
+  return new Promise((resolve) => {
+    const image = new Image();
+    image.crossOrigin = "anonymous";
+    image.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 256;
+      const context = canvas.getContext("2d");
+      if (!context) return resolve(null);
+      try {
+        context.drawImage(image, 0, 0);
+        resolve(context.getImageData(0, 0, 256, 256).data);
+      } catch {
+        resolve(null);
+      }
+    };
+    image.onerror = () => resolve(null);
+    image.src = `${host}${path}/256/${z}/${x}/${y}/2/1_1.png`;
+  });
+}
+
+function radarPixel(data: Uint8ClampedArray, x: number, y: number): number {
+  if (x < 0 || x > 255 || y < 0 || y > 255) return 0;
+  const i = (y * 256 + x) * 4;
+  if (data[i + 3]! < 40) return 0;
+  const r = data[i]!;
+  const g = data[i + 1]!;
+  const b = data[i + 2]!;
+  if (b > r * 1.2 && b > g * 1.05) return 0.008;
+  if (g > r * 1.1) return 0.02;
+  if (r > g * 1.05) return 0.045;
+  return 0.012;
 }
 
 /**

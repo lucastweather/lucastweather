@@ -2,6 +2,7 @@ import { useState } from "react";
 import WeatherIcon from "@/components/WeatherIcon";
 import type { HourlyPoint } from "@/lib/weather";
 import { parseLocalDateTime } from "@/lib/date";
+import { formatPrecipitation, formatWind, toDisplayTemperature, usePreferences, type UnitSystem } from "@/lib/preferences";
 
 const GRAPH_MODES = [
   {
@@ -88,6 +89,32 @@ const GRAPH_MODES = [
 
 type GraphMode = (typeof GRAPH_MODES)[number]["key"];
 
+function convertGraphValue(value: number, mode: GraphMode, units: UnitSystem) {
+  if (units !== "metric") return value;
+  if (mode === "temp" || mode === "feels" || mode === "dew") return toDisplayTemperature(value, units);
+  if (mode === "rain") return value * 25.4;
+  if (mode === "wind" || mode === "gusts") return value * 1.60934;
+  if (mode === "pressure") return value * 33.8639;
+  return value;
+}
+
+function graphUnit(mode: GraphMode, units: UnitSystem) {
+  if (mode === "temp" || mode === "feels" || mode === "dew") return units === "metric" ? "°C" : "°F";
+  if (mode === "rain") return units === "metric" ? "mm" : "in";
+  if (mode === "wind" || mode === "gusts") return units === "metric" ? "km/h" : "mph";
+  if (mode === "pressure") return units === "metric" ? "hPa" : "inHg";
+  return mode === "humidity" || mode === "clouds" ? "%" : "";
+}
+
+function formatGraphValue(value: number, mode: GraphMode, units: UnitSystem) {
+  const unit = graphUnit(mode, units);
+  if (mode === "rain") return units === "metric" ? `${value.toFixed(1)} mm` : `${value.toFixed(2)} in`;
+  if (mode === "pressure") return units === "metric" ? `${Math.round(value)} hPa` : `${value.toFixed(2)} inHg`;
+  if (mode === "uv") return `${Math.round(value)}`;
+  if (mode === "humidity" || mode === "clouds") return `${Math.round(value)}%`;
+  return `${Math.round(value)} ${unit}`;
+}
+
 /**
  * Multi-mode hourly detail graph. Hover reveals the selected value plus the
  * matching weather, rainfall, wind, and gusts for that hour.
@@ -95,6 +122,7 @@ type GraphMode = (typeof GRAPH_MODES)[number]["key"];
 export default function HourlyGraph({ hours }: { hours: HourlyPoint[] }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [mode, setMode] = useState<GraphMode>("temp");
+  const { units } = usePreferences();
   const W = 100;
   const H = 100;
   if (hours.length < 2) {
@@ -107,7 +135,8 @@ export default function HourlyGraph({ hours }: { hours: HourlyPoint[] }) {
 
   const active = GRAPH_MODES.find((m) => m.key === mode) ?? GRAPH_MODES[0];
   const stepX = W / (hours.length - 1);
-  const values = hours.map(active.value);
+  const values = hours.map((hour) => convertGraphValue(active.value(hour), mode, units));
+  const unit = graphUnit(mode, units);
   const vMin = Math.min(...values);
   const vMax = Math.max(...values);
   const pad = Math.max(1, (vMax - vMin) * 0.12);
@@ -131,7 +160,7 @@ export default function HourlyGraph({ hours }: { hours: HourlyPoint[] }) {
         <span className="flex items-center gap-1.5">
           <span className="size-2 rounded-full" style={{ backgroundColor: active.color }} />
           {active.label}
-          {active.unit ? ` (${active.unit})` : ""}
+          {unit ? ` (${unit})` : ""}
         </span>
         <span className="flex items-center gap-1.5">
           <span className="size-2 rounded-full bg-primary" /> Rainfall bars
@@ -275,15 +304,15 @@ export default function HourlyGraph({ hours }: { hours: HourlyPoint[] }) {
               {hoverLabel}
             </div>
             <div className="font-mono" style={{ color: active.color }}>
-              {active.label}: {active.format(hoverValue)}
+              {active.label}: {formatGraphValue(hoverValue, mode, units)}
             </div>
             <div className="font-mono text-muted-foreground">
-              Wind {Math.round(hover.windSpeed)} · Gust{" "}
-              {Math.round(hover.windGust ?? hover.windSpeed)} mph
+              Wind {formatWind(hover.windSpeed, units)} · Gust{" "}
+              {formatWind(hover.windGust ?? hover.windSpeed, units)}
             </div>
             {(hover.precipProb > 20 || hover.precip > 0) && (
               <div className="font-mono text-info">
-                💧 {hover.precipProb}% · {hover.precip.toFixed(2)}"
+                💧 Rain · {formatPrecipitation(hover.precip, units)}
               </div>
             )}
           </div>

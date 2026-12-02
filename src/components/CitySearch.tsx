@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Search, MapPin, Clock, LocateFixed, Loader2 } from "lucide-react";
-import { geocode, type GeoResult } from "@/lib/weather";
+import { geocode, reverseGeocode, type GeoResult } from "@/lib/weather";
 import { setCity } from "@/lib/city-store";
 
 const POPULAR: { name: string; admin1: string; country_code: string }[] = [
@@ -47,32 +47,17 @@ export default function CitySearch({ currentCity }: { currentCity: GeoResult }) 
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         const { latitude, longitude } = pos.coords;
-        // Reverse geocode via Open-Meteo geocoding (search by coords using nearest)
+        // Reverse geocode the device coordinates for a friendly location label.
         try {
-          const url = `https://geocoding-api.open-meteo.com/v1/reverse?latitude=${latitude}&longitude=${longitude}&count=1&language=en&format=json`;
-          const res = await fetch(url);
-          const j = res.ok ? await res.json() : null;
-          const r = j?.results?.[0];
-          const city: GeoResult = r
-            ? {
-                id: r.id,
-                name: r.name,
-                country: r.country ?? "",
-                country_code: r.country_code ?? "",
-                admin1: r.admin1,
-                latitude: r.latitude,
-                longitude: r.longitude,
-                timezone: r.timezone ?? "auto",
-              }
-            : {
-                id: Math.floor(Math.random() * 1e9),
-                name: "My Location",
-                country: "",
-                country_code: "",
-                latitude,
-                longitude,
-                timezone: "auto",
-              };
+          const city: GeoResult = (await reverseGeocode(latitude, longitude)) ?? {
+            id: Math.floor(Math.random() * 1e9),
+            name: "My Location",
+            country: "",
+            country_code: "",
+            latitude,
+            longitude,
+            timezone: "auto",
+          };
           setCity(city);
           pushRecent(city);
           setRecent(loadRecent());

@@ -58,8 +58,7 @@ export type HourlyPoint = {
 
 export type MinutelyPoint = { time: string; precip: number; precipProb: number };
 
-const API = "https://api.open-meteo.com/v1/forecast";
-const GEO = "https://geocoding-api.open-meteo.com/v1/search";
+const GEO = "https://photon.komoot.io/api/";
 export const RAIN_WEATHER_CODES = [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99];
 
 export function isRainWeatherCode(code: number): boolean {
@@ -108,11 +107,57 @@ export function syncCurrentWeather(
 }
 
 export async function geocode(query: string): Promise<GeoResult[]> {
-  const url = `${GEO}?name=${encodeURIComponent(query)}&count=8&language=en&format=json`;
-  const res = await fetch(url);
+  const params = new URLSearchParams({ q: query, limit: "8", lang: "en" });
+  const res = await fetch(`${GEO}?${params}`, { signal: AbortSignal.timeout(8_000) });
   if (!res.ok) return [];
-  const data = await res.json();
-  return data.results ?? [];
+  const data = (await res.json()) as { features?: PhotonFeature[] };
+  return (data.features ?? []).flatMap((feature, index) => {
+    const [longitude, latitude] = feature.geometry?.coordinates ?? [];
+    const place = feature.properties;
+    if (!place?.name || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
+    return [{
+      id: place.osm_id ?? index,
+      name: place.name,
+      country: place.country ?? "",
+      country_code: (place.countrycode ?? "").toUpperCase(),
+      admin1: place.state,
+      latitude,
+      longitude,
+      timezone: "auto",
+    }];
+  });
+}
+
+type PhotonFeature = {
+  properties?: {
+    name?: string;
+    country?: string;
+    countrycode?: string;
+    state?: string;
+    osm_id?: number;
+  };
+  geometry?: { coordinates?: [number, number] };
+};
+
+export async function reverseGeocode(latitude: number, longitude: number): Promise<GeoResult | null> {
+  const params = new URLSearchParams({ lat: String(latitude), lon: String(longitude), lang: "en" });
+  const res = await fetch(`https://photon.komoot.io/reverse?${params}`, {
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!res.ok) return null;
+  const data = (await res.json()) as { features?: PhotonFeature[] };
+  const place = data.features?.[0]?.properties;
+  if (!place?.name) return null;
+  return {
+    id: place.osm_id ?? Math.floor(Math.random() * 1e9),
+    name: place.name,
+    country: place.country ?? "",
+    country_code: (place.countrycode ?? "").toUpperCase(),
+    admin1: place.state,
+    latitude,
+    longitude,
+    timezone: "auto",
+  };
 }
 
 export async function fetchWeather(
@@ -160,19 +205,26 @@ export function weatherIcon(code: number, isDay = true, cloudCover = 0): string 
 export function forecastNarrative(
   d: DailyForecast,
   override?: { code?: number; cloudCover?: number },
+  units: "imperial" | "metric" = "imperial",
 ): string {
   const code = override?.code ?? d.weatherCode;
   const cloud = override?.cloudCover ?? 0;
   const cond = weatherLabel(code, cloud, true).toLowerCase();
-  const high = Math.round(d.tMax);
-  const low = Math.round(d.tMin);
+  const convertTemp = (value: number) => units === "metric" ? (value - 32) * (5 / 9) : value;
+  const highF = Math.round(d.tMax);
+  const lowF = Math.round(d.tMin);
+  const high = Math.round(convertTemp(d.tMax));
+  const low = Math.round(convertTemp(d.tMin));
+  const precipAmount = units === "metric"
+    ? `${(d.precipSum * 25.4).toFixed(1)} mm`
+    : `${d.precipSum.toFixed(2)} in`;
   let precip = "";
   if (d.precipSum >= 0.5) {
-    precip = ` Heavy rainfall expected (${d.precipSum.toFixed(2)}" total).`;
+    precip = ` Heavy rainfall expected (${precipAmount} total).`;
   } else if (d.precipSum >= 0.1) {
-    precip = ` Periods of rain likely (${d.precipSum.toFixed(2)}").`;
+    precip = ` Periods of rain likely (${precipAmount}).`;
   } else if ((d.precipProb ?? 0) >= 40) {
-    precip = ` Scattered showers possible (${d.precipProb}% chance).`;
+    precip = ` Scattered showers possible.`;
   } else if (isRainWeatherCode(code)) {
     precip = ` Rain is possible during the day.`;
   } else if ((d.precipProb ?? 0) >= 15) {
@@ -181,12 +233,13 @@ export function forecastNarrative(
     precip = ` Dry conditions throughout the day.`;
   }
   let temp = "";
-  if (high - low >= 25) temp = " Big diurnal swing — bundle up after sunset.";
-  else if (high >= 90) temp = " Hot and uncomfortable; stay hydrated.";
-  else if (high <= 35) temp = " Bitterly cold; dress in layers.";
-  else if (high <= 50) temp = " Crisp and cool throughout the day.";
+  if (highF - lowF >= 25) temp = " Big diurnal swing — bundle up after sunset.";
+  else if (highF >= 90) temp = " Hot and uncomfortable; stay hydrated.";
+  else if (highF <= 35) temp = " Bitterly cold; dress in layers.";
+  else if (highF <= 50) temp = " Crisp and cool throughout the day.";
   else temp = " Comfortable temperatures.";
-  return `Expect ${cond} with a high near ${high}°F and a low around ${low}°F.${precip}${temp}`;
+  const temperatureUnit = units === "metric" ? "°C" : "°F";
+  return `Expect ${cond} with a high near ${high}${temperatureUnit} and a low around ${low}${temperatureUnit}.${precip}${temp}`;
 }
 
 export function weatherLabel(code: number, cloudCover = 0, isDay = true): string {

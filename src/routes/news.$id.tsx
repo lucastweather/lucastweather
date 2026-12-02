@@ -25,7 +25,7 @@ export const Route = createFileRoute("/news/$id")({
             { property: "og:description", content: story.dek },
           ]
         : [{ title: "Story not found — Lucast Weather News" }],
-      links: [{ rel: "canonical", href: `https://lucastweather.lovable.app/news/${params.id}` }],
+      links: [{ rel: "canonical", href: `https://lucastweather.vercel.app/news/${params.id}` }],
     };
   },
   errorComponent: ({ error, reset }) => {
@@ -33,7 +33,9 @@ export const Route = createFileRoute("/news/$id")({
     return (
       <PageShell>
         <div className="panel p-6">
-          <p className="text-danger">{error.message}</p>
+          <p className="text-danger">
+            {error instanceof Error ? error.message : "Could not load this story."}
+          </p>
           <button
             className="chip px-3 py-1.5 text-xs mt-3"
             onClick={() => {

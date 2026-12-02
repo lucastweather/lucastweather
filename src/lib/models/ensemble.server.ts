@@ -3,12 +3,11 @@
  *
  * Blends advanced numerical members (MET Norway / ECMWF global model and the
  * NOAA NWS gridpoint NBM guidance over the US) into a single hyperlocal
- * forecast trace. Open-Meteo is not used for any forecast data — geocoding
- * only.
+ * forecast trace. Daily values are derived from the available model hours.
  */
 
-import { fetchMetNoHourly, type ModelHour } from "./metno.server";
-import { fetchNwsHourly } from "./nws-grid.server";
+import { fetchMetNoHourly, type ModelHour } from "./metno.server.ts";
+import { fetchNwsHourly } from "./nws-grid.server.ts";
 
 export type EnsembleResult = {
   current: {
@@ -138,6 +137,15 @@ function solarEvents(dateMs: number, lat: number, lon: number) {
 // blending
 // ---------------------------------------------------------------------------
 
+export function precipToRainCode(precip: number): number {
+  if (precip > 0.3) return 65;
+  if (precip > 0.1) return 63;
+  if (precip > 0) return 61;
+  return 0;
+}
+
+const RAIN_CODES = new Set([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82]);
+
 function blend(members: ModelHour[][]): ModelHour[] {
   const primary = members[0];
   if (members.length === 1) return primary;
@@ -185,6 +193,54 @@ function apparentTemp(tempF: number, humidity: number, windMph: number): number 
   return tempF;
 }
 
+export function buildDailyForecastFromHourly(
+  hourly: ModelHour[],
+  forecastDays = 16,
+  offsetSeconds = 0,
+  lat = 0,
+  lon = 0,
+): EnsembleResult["daily"] {
+  if (hourly.length === 0) {
+    return [];
+  }
+
+  const byDay = new Map<string, ModelHour[]>();
+  for (const h of hourly) {
+    const key = localIso(h.timeMs, offsetSeconds, false);
+    const bucket = byDay.get(key);
+    if (bucket) bucket.push(h);
+    else byDay.set(key, [h]);
+  }
+
+  return Array.from(byDay.entries())
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .slice(0, Math.max(1, Math.min(16, forecastDays)))
+    .map(([date, list]) => {
+      const dayHours = list.filter((h) => {
+        const event = solarEvents(h.timeMs, lat, lon);
+        if (!event) return true;
+        return h.timeMs >= event.sunrise && h.timeMs <= event.sunset;
+      });
+      const pool = dayHours.length > 0 ? dayHours : list;
+      const wet = pool.filter((h) => h.precip > 0.004 || h.precipProb >= 40);
+      const dominant = wet.length > 0
+        ? wet.reduce((a, b) => (b.weatherCode > a.weatherCode ? b : a)).weatherCode
+        : pool.reduce((a, b) => (b.cloudCover > a.cloudCover ? b : a)).weatherCode;
+      const noonMs = Date.parse(`${date}T12:00:00Z`) - offsetSeconds * 1000;
+      const ev = solarEvents(noonMs, lat, lon);
+      return {
+        date,
+        weatherCode: dominant,
+        tMax: Math.max(...list.map((h) => h.temp)),
+        tMin: Math.min(...list.map((h) => h.temp)),
+        precipSum: list.reduce((s, h) => s + h.precip, 0),
+        precipProb: Math.round(Math.max(...list.map((h) => h.precipProb))),
+        sunrise: ev ? localIso(ev.sunrise, offsetSeconds) : undefined,
+        sunset: ev ? localIso(ev.sunset, offsetSeconds) : undefined,
+      };
+    });
+}
+
 export async function buildEnsembleForecast(
   lat: number,
   lon: number,
@@ -199,6 +255,12 @@ export async function buildEnsembleForecast(
   const members: ModelHour[][] = [global];
   if (nws && nws.length > 0) members.push(nws);
   const merged = blend(members).sort((a, b) => a.timeMs - b.timeMs);
+
+  for (const h of merged) {
+    if (RAIN_CODES.has(h.weatherCode)) {
+      h.weatherCode = precipToRainCode(h.precip);
+    }
+  }
 
   const nowMs = Date.now();
   const offsetSeconds = offsetSecondsFor(timezone, lon, nowMs);
@@ -250,39 +312,8 @@ export async function buildEnsembleForecast(
     weatherCode: cur.weatherCode,
   };
 
-  // ---- daily aggregation in local time ----
-  const byDay = new Map<string, ModelHour[]>();
-  for (const h of merged) {
-    if (h.timeMs > horizonMs + 86400000) continue;
-    const key = localIso(h.timeMs, offsetSeconds, false);
-    const bucket = byDay.get(key);
-    if (bucket) bucket.push(h);
-    else byDay.set(key, [h]);
-  }
-
-  const daily = Array.from(byDay.entries())
-    .sort(([a], [b]) => (a < b ? -1 : 1))
-    .slice(0, Math.max(1, Math.min(16, forecastDays)))
-    .map(([date, list]) => {
-      const dayHours = list.filter((h) => isDayAt(h.timeMs));
-      const pool = dayHours.length > 0 ? dayHours : list;
-      const wet = pool.filter((h) => h.precip > 0.004 || h.precipProb >= 40);
-      const dominant = wet.length > 0
-        ? wet.reduce((a, b) => (b.weatherCode > a.weatherCode ? b : a)).weatherCode
-        : pool.reduce((a, b) => (b.cloudCover > a.cloudCover ? b : a)).weatherCode;
-      const noonMs = Date.parse(`${date}T12:00:00Z`) - offsetSeconds * 1000;
-      const ev = solarEvents(noonMs, lat, lon);
-      return {
-        date,
-        weatherCode: dominant,
-        tMax: Math.max(...list.map((h) => h.temp)),
-        tMin: Math.min(...list.map((h) => h.temp)),
-        precipSum: list.reduce((s, h) => s + h.precip, 0),
-        precipProb: Math.round(Math.max(...list.map((h) => h.precipProb))),
-        sunrise: ev ? localIso(ev.sunrise, offsetSeconds) : undefined,
-        sunset: ev ? localIso(ev.sunset, offsetSeconds) : undefined,
-      };
-    });
+  // ---- daily forecast derived from the hourly ensemble trace ----
+  const daily = buildDailyForecastFromHourly(hours, forecastDays, offsetSeconds, lat, lon);
 
   // ---- minute-level nowcast, downscaled from the ensemble hourly trace ----
   const minutely: Array<{ time: string; precip: number; precipProb: number }> = [];

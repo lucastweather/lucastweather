@@ -1,5 +1,6 @@
 import { Sparkles, Sun, Umbrella, Wind, Snowflake, Trees, Coffee, Bike, Tent, Camera, Waves, BookOpen, Droplets } from "lucide-react";
 import type { CurrentWeather, DailyForecast } from "@/lib/weather";
+import { formatTemperature, formatWind, usePreferences, type UnitSystem } from "@/lib/preferences";
 
 type Recommendation = {
   icon: React.ReactNode;
@@ -13,7 +14,7 @@ type Recommendation = {
  * weather + today's forecast. Pure heuristics, no API call. Returns 4-6
  * suggestions ranked by relevance.
  */
-function recommend(current: CurrentWeather, today: DailyForecast | undefined): Recommendation[] {
+function recommend(current: CurrentWeather, today: DailyForecast | undefined, units: UnitSystem): Recommendation[] {
   const out: Recommendation[] = [];
   const t = current.temperature;
   const wind = current.windSpeed;
@@ -55,7 +56,7 @@ function recommend(current: CurrentWeather, today: DailyForecast | undefined): R
     out.push({
       icon: <Umbrella className="size-4" />,
       title: "Pack an umbrella",
-      detail: `${precip}% chance of precipitation — keep rain gear handy.`,
+      detail: "Rain is in the forecast — keep rain gear handy.",
       tone: "warn",
     });
     out.push({
@@ -68,7 +69,7 @@ function recommend(current: CurrentWeather, today: DailyForecast | undefined): R
     out.push({
       icon: <Sun className="size-4" />,
       title: "Picnic perfect",
-      detail: `${Math.round(t)}°F & sunny — pack a lunch and head to the park.`,
+      detail: `${formatTemperature(t, units)} & sunny — pack a lunch and head to the park.`,
       tone: "good",
     });
     out.push({
@@ -87,7 +88,7 @@ function recommend(current: CurrentWeather, today: DailyForecast | undefined): R
     out.push({
       icon: <Waves className="size-4" />,
       title: "Cool off at the water",
-      detail: `Hot at ${Math.round(t)}°F — pool, lake, or AC is your friend.`,
+      detail: `Hot at ${formatTemperature(t, units)} — pool, lake, or AC is your friend.`,
       tone: "warn",
     });
     out.push({
@@ -100,7 +101,7 @@ function recommend(current: CurrentWeather, today: DailyForecast | undefined): R
     out.push({
       icon: <Snowflake className="size-4" />,
       title: "Bundle up",
-      detail: `Freezing at ${Math.round(t)}°F — layers, hat, and gloves.`,
+      detail: `Freezing at ${formatTemperature(t, units)} — layers, hat, and gloves.`,
       tone: "warn",
     });
     out.push({
@@ -113,7 +114,7 @@ function recommend(current: CurrentWeather, today: DailyForecast | undefined): R
     out.push({
       icon: <Trees className="size-4" />,
       title: "Crisp walk weather",
-      detail: `Comfortable ${Math.round(t)}°F — great for a long stroll outside.`,
+      detail: `Comfortable ${formatTemperature(t, units)} — great for a long stroll outside.`,
       tone: "good",
     });
     out.push({
@@ -135,7 +136,7 @@ function recommend(current: CurrentWeather, today: DailyForecast | undefined): R
     out.push({
       icon: <Wind className="size-4" />,
       title: "Windy — secure loose items",
-      detail: `${Math.round(wind)} mph winds — skip the umbrella, watch for debris.`,
+      detail: `${formatWind(wind, units)} winds — skip the umbrella, watch for debris.`,
       tone: "warn",
     });
   }
@@ -162,7 +163,8 @@ export default function DailyRecommendations({
   today?: DailyForecast;
   cityName: string;
 }) {
-  const recs = recommend(current, today);
+  const { units } = usePreferences();
+  const recs = recommend(current, today, units);
 
   return (
     <section className="panel p-6">

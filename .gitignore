@@ -36,3 +36,5 @@ dist-ssr
 
 # Local backups
 backup_before_replace_*/
+.vercel
+.env*

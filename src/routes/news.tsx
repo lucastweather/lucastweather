@@ -19,7 +19,7 @@ export const Route = createFileRoute("/news")({
           "The latest weather news from Lucast: hurricane landfalls, severe storm outlooks, winter storms, flooding, and live alerts sourced from NWS, SPC, and NHC.",
       },
     ],
-    links: [{ rel: "canonical", href: "https://lucastweather.lovable.app/news" }],
+    links: [{ rel: "canonical", href: "https://lucastweather.vercel.app/news" }],
   }),
   component: NewsIndexPage,
 });

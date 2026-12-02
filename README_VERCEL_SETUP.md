@@ -1,28 +1,7 @@
-How to connect this repo to Vercel (automated)
+﻿# Vercel deployment
 
-Steps:
-1. Create a GitHub repository and push this project to it. Example:
+This app uses Vercel serverless functions and does not require accounts or persistent file storage. The GitHub repository is connected to the production Vercel project.
 
-```bash
-git init
-git add .
-git commit -m "Initial commit: lucastweather"
-git branch -M main
-# create remote on GitHub and add as origin
-git remote add origin git@github.com:<your-username>/lucastweather.git
-git push -u origin main
-```
+Deploy from this checkout with `npx vercel --prod`, or push a commit to `main` for the connected project to build it.
 
-2. In the GitHub repository settings, go to "Secrets and variables" → "Actions" and add these secrets:
-- `VERCEL_TOKEN`: your Vercel personal token (from https://vercel.com/account/tokens)
-- `VERCEL_ORG_ID` (optional): your Vercel org id
-- `VERCEL_PROJECT_ID` (optional): your Vercel project id
-
-3. The included GitHub Actions workflow `.github/workflows/deploy-to-vercel.yml` will run on push to `main` and deploy to Vercel automatically.
-
-4. Alternatively use the Vercel web UI:
-- Import the GitHub repository into Vercel and set the Environment Variables from `.env.example` in the Vercel dashboard.
-
-Notes:
-- To reserve the domain `lucastweather.vercel.app`, name the project `lucastweather` when creating it in Vercel.
-- The workflow uses `npx vercel` with the provided token, and will perform a production deploy.
+To enable optional donations, configure `STRIPE_SECRET_KEY` in the Vercel project settings. Weather features remain available without Stripe.

@@ -35,8 +35,8 @@ export default function DonationForm() {
           name,
           message,
           recurring,
-          successUrl: `${origin}/premium?donation=thanks`,
-          cancelUrl: `${origin}/premium?donation=cancelled`,
+          successUrl: `${origin}/?donation=thanks#donate`,
+          cancelUrl: `${origin}/?donation=cancelled#donate`,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -52,7 +52,7 @@ export default function DonationForm() {
   }
 
   return (
-    <section className="panel p-6 space-y-4">
+    <section id="donate" className="panel p-6 space-y-4 scroll-mt-24">
       <div className="flex items-center gap-2">
         <span className="icon-tile size-8 rounded-lg">
           <Heart className="size-4" />

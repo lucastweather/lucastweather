@@ -2,6 +2,7 @@ import { Clock } from "lucide-react";
 import WeatherIcon from "@/components/WeatherIcon";
 import { weatherLabel, type CurrentWeather, type HourlyPoint } from "@/lib/weather";
 import { parseLocalDateTime, cityNow } from "@/lib/date";
+import { formatTemperature, formatWind, toDisplayTemperature, usePreferences } from "@/lib/preferences";
 
 export default function HourlyForecast({
   hourly,
@@ -14,6 +15,7 @@ export default function HourlyForecast({
   utcOffsetSeconds?: number;
   current?: CurrentWeather;
 }) {
+  const { units } = usePreferences();
   const now = cityNow(utcOffsetSeconds).getTime();
   const upcoming = hourly
     .filter((h) => parseLocalDateTime(h.time).date.getTime() >= now - 30 * 60_000)
@@ -47,7 +49,7 @@ export default function HourlyForecast({
             const label =
               i === 0 ? "Now" : `${hr === 0 ? 12 : hr > 12 ? hr - 12 : hr}${hr < 12 ? "a" : "p"}`;
             const showPrecip = h.precipProb > 40;
-            const gust = Math.round(h.windGust ?? h.windSpeed);
+            const gust = h.windGust ?? h.windSpeed;
             const isNow = i === 0;
             return (
               <div
@@ -55,7 +57,7 @@ export default function HourlyForecast({
                 className={`chip chip-hover flex flex-col items-center gap-1 px-3 py-3 min-w-[68px] cursor-default ${
                   isNow ? "border-primary/50 bg-primary/10" : ""
                 }`}
-                title={`${weatherLabel(visual.weatherCode, visual.cloudCover, visual.isDay)} · ${Math.round(h.temp)}°F${showPrecip ? ` · ${h.precipProb}% precip` : ""} · ${Math.round(h.windSpeed)} mph wind · ${gust} mph gusts`}
+                title={`${weatherLabel(visual.weatherCode, visual.cloudCover, visual.isDay)} · ${formatTemperature(h.temp, units)}${showPrecip ? " · Rain" : ""} · ${formatWind(h.windSpeed, units)} wind · ${formatWind(gust, units)} gusts`}
               >
                 <div
                   className={`text-[10px] font-mono uppercase tracking-wider ${
@@ -70,11 +72,11 @@ export default function HourlyForecast({
                   cloudCover={visual.cloudCover}
                   className="size-7"
                 />
-                <div className="text-sm font-semibold">{Math.round(h.temp)}°</div>
+                <div className="text-sm font-semibold">{Math.round(toDisplayTemperature(h.temp, units))}°</div>
                 <div className="text-[10px] font-mono text-info min-h-[14px]">
-                  {showPrecip ? `${h.precipProb}%` : ""}
+                  {showPrecip ? "Rain" : ""}
                 </div>
-                <div className="text-[10px] font-mono text-muted-foreground/80">G {gust}</div>
+                <div className="text-[10px] font-mono text-muted-foreground/80">G {Math.round(units === "metric" ? gust * 1.60934 : gust)}</div>
               </div>
             );
           })}

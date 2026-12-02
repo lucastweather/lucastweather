@@ -15,17 +15,12 @@ import {
   Globe2,
   MapPin,
 } from "lucide-react";
-import { Link } from "@tanstack/react-router";
-import { Lock, Crown } from "lucide-react";
 import PageShell from "@/components/PageShell";
-import AdSlot from "@/components/AdSlot";
 import WeatherCameras from "@/components/WeatherCameras";
 import DailyRecommendations from "@/components/DailyRecommendations";
-import FavoriteCities from "@/components/FavoriteCities";
 import WeatherIcon from "@/components/WeatherIcon";
 import { useCity } from "@/lib/city-store";
 import { parseCalendarDate, localDateKey, parseLocalDateTime, cityNow } from "@/lib/date";
-import { useSubscription } from "@/lib/auth-store";
 import {
   fetchWeather,
   fetchEarthquakes,
@@ -52,6 +47,7 @@ import WeatherNews from "@/components/WeatherNews";
 import AirQualityPanel from "@/components/AirQualityPanel";
 import SunMoonPanel from "@/components/SunMoonPanel";
 import DonationForm from "@/components/DonationForm";
+import { formatDistance, formatPrecipitation, formatPressure, formatTemperature, formatWind, toDisplayTemperature, usePreferences } from "@/lib/preferences";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -60,17 +56,17 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "AI-powered hyper-accurate weather, free hourly forecast, MinuteCast, live radar with 4-hour outlook, nearby weather cameras, and earthquake tracker.",
+          "AI-powered hyper-accurate weather, free hourly forecast, MinuteCast, live radar with 60-minute radar extrapolation, nearby weather cameras, and earthquake tracker.",
       },
     ],
-    links: [{ rel: "canonical", href: "https://lucastweather.lovable.app/" }],
+    links: [{ rel: "canonical", href: "https://lucastweather.vercel.app/" }],
   }),
   component: WeatherPage,
 });
 
 function WeatherPage() {
   const [city] = useCity();
-  const { subscribed } = useSubscription();
+  const { units } = usePreferences();
   const [data, setData] = useState<{
     current: CurrentWeather;
     daily: DailyForecast[];
@@ -92,12 +88,16 @@ function WeatherPage() {
     intensity: 0,
     hasRain: false,
   });
+  const [radarProjection, setRadarProjection] = useState<number[]>([]);
   // Satellite-derived cloud cover (0-100). When available, overrides the
   // model cloudCover for current-conditions iconography so the icon matches
   // what's actually overhead right now.
   const [satClouds, setSatClouds] = useState<number | null>(null);
   const handleNowcast = useCallback((intensity: number, hasRain: boolean) => {
     setRadarRain({ intensity, hasRain, checked: true });
+  }, []);
+  const handleRadarProjection = useCallback((precipitation: number[]) => {
+    setRadarProjection(precipitation);
   }, []);
   const handleSatelliteClouds = useCallback((pct: number) => {
     setSatClouds(pct);
@@ -116,10 +116,11 @@ function WeatherPage() {
     // Reset radar/satellite-derived overrides so we don't apply stale
     // observations from the previously-selected city to the new city's data.
     setRadarRain({ intensity: 0, hasRain: false, checked: false });
+    setRadarProjection([]);
     setSatClouds(null);
     setStation(null);
     setData(null);
-    fetchWeather(city.latitude, city.longitude, subscribed ? 16 : 7, city.timezone)
+    fetchWeather(city.latitude, city.longitude, 16, city.timezone)
       .then((d) => {
         if (!cancelled) setData(d);
       })
@@ -131,7 +132,7 @@ function WeatherPage() {
     return () => {
       cancelled = true;
     };
-  }, [city.id, city.latitude, city.longitude, subscribed]);
+  }, [city.id, city.latitude, city.longitude]);
 
   useEffect(() => {
     fetchEarthquakes().then(setQuakes);
@@ -211,13 +212,13 @@ function WeatherPage() {
           </div>
           <div>
             <div className="text-7xl font-semibold tracking-tighter text-gradient leading-none">
-              {currentWeather ? Math.round(currentWeather.temperature) : "—"}°
-              <span className="text-3xl font-light text-muted-foreground align-top ml-1">F</span>
+              {currentWeather ? Math.round(toDisplayTemperature(currentWeather.temperature, units)) : "—"}°
+              <span className="text-3xl font-light text-muted-foreground align-top ml-1">{units === "metric" ? "C" : "F"}</span>
             </div>
             <div className="text-sm text-muted-foreground mt-2 flex items-center gap-2 flex-wrap">
               {data ? (
                 <>
-                  <span>Feels like {Math.round(currentWeather!.apparent)}°F</span>
+                  <span>Feels like {formatTemperature(currentWeather!.apparent, units)}</span>
                   <span className="text-muted-foreground/40">·</span>
                   <span className="text-foreground/80 font-medium">
                     {weatherLabel(
@@ -231,7 +232,7 @@ function WeatherPage() {
                       className="chip px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-success border-success/40"
                       title={`${station.stationName} (${station.stationId})${
                         station.distanceMi !== null
-                          ? ` · ${station.distanceMi.toFixed(1)} mi away`
+                          ? ` · ${formatDistance(station.distanceMi, units, 1)} away`
                           : ""
                       }`}
                     >
@@ -261,12 +262,12 @@ function WeatherPage() {
           <Metric
             icon={<Wind className="size-4" />}
             label="Wind"
-            value={currentWeather ? `${Math.round(currentWeather.windSpeed)} mph` : "—"}
+            value={currentWeather ? formatWind(currentWeather.windSpeed, units) : "—"}
           />
           <Metric
             icon={<Wind className="size-4" />}
             label="Gusts"
-            value={currentWeather ? `${Math.round(currentWeather.windGust)} mph` : "—"}
+            value={currentWeather ? formatWind(currentWeather.windGust, units) : "—"}
           />
           <Metric
             icon={<Droplets className="size-4" />}
@@ -276,7 +277,7 @@ function WeatherPage() {
           <Metric
             icon={<Gauge className="size-4" />}
             label="Pressure"
-            value={currentWeather ? `${currentWeather.pressure.toFixed(2)} in` : "—"}
+            value={currentWeather ? formatPressure(currentWeather.pressure, units) : "—"}
           />
           <Metric
             icon={<Compass className="size-4" />}
@@ -286,7 +287,7 @@ function WeatherPage() {
           <Metric
             icon={<Thermometer className="size-4" />}
             label="Dew Point"
-            value={currentWeather ? `${Math.round(currentWeather.dewPoint)}°F` : "—"}
+            value={currentWeather ? formatTemperature(currentWeather.dewPoint, units) : "—"}
           />
           <Metric
             icon={<Sun className="size-4" />}
@@ -303,16 +304,10 @@ function WeatherPage() {
       {/* Air quality + pollen */}
       <AirQualityPanel lat={city.latitude} lon={city.longitude} />
 
-      {/* Favorite Cities (premium) */}
-      <FavoriteCities />
-
       {/* Daily activity recommendations */}
       {data && (
         <DailyRecommendations current={currentWeather ?? data.current} today={data.daily[0]} cityName={city.name} />
       )}
-
-      {/* Sponsored ad — hidden for premium subscribers */}
-      {!subscribed && <AdSlot />}
 
       {/* Nearby weather cameras */}
       <WeatherCameras cityName={city.name} lat={city.latitude} lon={city.longitude} />
@@ -347,45 +342,24 @@ function WeatherPage() {
           current={currentWeather ?? undefined}
         />
       </div>
-      {/* 7-day forecast (free) + 16-day teaser (premium) */}
+      {/* 16-day forecast */}
       <section className="panel p-6">
         <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
           <h2 className="text-lg font-semibold">
-            {subscribed ? "16-Day Forecast" : "7-Day Forecast"}
-            {subscribed && (
-              <span className="ml-2 chip px-2 py-0.5 text-[10px] text-warning border-warning/30">
-                <Crown className="size-3 inline -mt-0.5 mr-1" />
-                Premium
-              </span>
-            )}
+            16-Day Forecast
           </h2>
+          {data && data.daily.length < 16 ? (
+            <span className="text-[10px] text-warning">
+              {data.daily.length} of 16 forecast days available right now
+            </span>
+          ) : null}
         </div>
         <ul className="divide-y divide-border">
-          {(data?.daily ?? []).slice(0, subscribed ? 16 : 7).map((d, i) => (
+          {(data?.daily ?? []).slice(0, 16).map((d, i) => (
             <ForecastRow key={d.date} day={d} index={i} hourly={syncedHourly} />
           ))}
           {!data && <li className="text-sm text-muted-foreground py-2">Loading forecast…</li>}
         </ul>
-        {!subscribed && (data?.daily?.length ?? 0) >= 7 && (
-          <Link
-            to="/premium"
-            search={{ status: undefined }}
-            className="mt-4 panel p-4 flex items-center justify-between gap-3 border-warning/30 hover:bg-accent/30 transition-colors"
-          >
-            <div className="flex items-center gap-3">
-              <Lock className="size-5 text-warning" />
-              <div className="text-sm">
-                <div className="font-semibold">9 more days available with Premium</div>
-                <div className="text-muted-foreground text-xs">
-                  Unlock the full 16-day extended forecast for $3/month.
-                </div>
-              </div>
-            </div>
-            <span className="chip px-3 py-1.5 text-xs text-warning border-warning/40">
-              Upgrade →
-            </span>
-          </Link>
-        )}
       </section>
 
       {/* Live radar (synced with MinuteCast below) */}
@@ -394,7 +368,7 @@ function WeatherPage() {
           <span className="icon-tile"><Radar className="size-4" /></span>
           Live Radar
           <span className="chip px-2 py-0.5 text-[10px] text-primary border-primary/40">
-            Past 2h + 30-min outlook
+            Past 2h radar ? 60-min MinuteCast extrapolation
           </span>
         </h2>
         <RadarMap
@@ -403,6 +377,7 @@ function WeatherPage() {
           lon={city.longitude}
           showForecast={true}
           onNowcast={handleNowcast}
+          onMinuteCastRadar={handleRadarProjection}
           onSatelliteClouds={handleSatelliteClouds}
         />
       </section>
@@ -413,25 +388,31 @@ function WeatherPage() {
           <span className="icon-tile"><CloudRain className="size-4" /></span>
           MinuteCast
           <span className="chip px-2 py-0.5 text-[10px] text-primary border-primary/40">
-            Minute-by-minute · 60 min
+            {radarProjection.length >= 60 ? "Radar extrapolation ? 60 min" : "Forecast ? 60 min"}
           </span>
-          {radarRain.hasRain && (
+          {radarProjection.length > 0 && (
             <span className="chip px-2 py-0.5 text-[10px] text-warning border-warning/40">
-              Radar-synced
+              Radar-extrapolated
             </span>
           )}
         </h2>
         <p className="text-sm text-muted-foreground mb-4">
           {(() => {
             if (!data) return "Loading minute-by-minute precipitation…";
-            const next = syncedMinutely(data.minutely, radarRain, currentWeather ?? undefined);
+            const next = syncedMinutely(data.minutely, radarRain, currentWeather ?? undefined, radarProjection);
             if (next.length === 0) return "Minute-by-minute data unavailable for this region.";
             return describeMinuteCast(next, radarRain, currentWeather ?? undefined);
           })()}
         </p>
         <MinuteCastChart
-          minutely={syncedMinutely(data?.minutely ?? [], radarRain, currentWeather ?? undefined)}
+          minutely={syncedMinutely(data?.minutely ?? [], radarRain, currentWeather ?? undefined, radarProjection)}
+          units={units}
         />
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          {radarProjection.length >= 60
+            ? "Projected from storm movement in recent radar scans."
+            : "Radar projection is temporarily unavailable; showing the weather forecast."}
+        </p>
         <div className="mt-3 flex gap-3 text-xs text-muted-foreground">
           <span className="flex items-center gap-1">
             <span className="size-2 rounded-sm bg-primary/30" />
@@ -530,9 +511,9 @@ function WeatherPage() {
   );
 }
 
-function MinuteCastChart({ minutely }: { minutely: MinutelyPoint[] }) {
+function MinuteCastChart({ minutely, units }: { minutely: MinutelyPoint[]; units: "imperial" | "metric" }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
-  const bars =
+  const source =
     minutely.length > 0
       ? minutely
       : Array.from({ length: 60 }).map((_, i) => ({
@@ -540,8 +521,21 @@ function MinuteCastChart({ minutely }: { minutely: MinutelyPoint[] }) {
           precip: 0,
           precipProb: 0,
         }));
+  const bars = smoothMinuteCastBars(source);
   const max = Math.max(0.02, ...bars.map((b) => b.precip));
   const hover = hoverIdx !== null ? bars[hoverIdx] : null;
+  const chartWidth = 1000;
+  const chartHeight = 100;
+  const chartBottom = 92;
+  const chartTop = 8;
+  const points = bars.map((point, index) => ({
+    x: (index / Math.max(1, bars.length - 1)) * chartWidth,
+    y: chartBottom - (Math.max(0, point.precip) / max) * (chartBottom - chartTop),
+  }));
+  const curvePath = minuteCastCurvePath(points);
+  const areaPath = points.length > 0
+    ? `${curvePath} L ${points[points.length - 1]!.x} ${chartBottom} L ${points[0]!.x} ${chartBottom} Z`
+    : "";
   const intensity = (precip: number) =>
     precip > 0.05
       ? "Heavy"
@@ -556,37 +550,41 @@ function MinuteCastChart({ minutely }: { minutely: MinutelyPoint[] }) {
   return (
     <>
       <div
-        className="relative flex items-end gap-[2px] h-24 bg-surface-2/40 rounded-lg px-2 py-2 border border-border"
-        onMouseLeave={() => setHoverIdx(null)}
+        className="relative h-24 bg-surface-2/40 rounded-lg px-2 py-2 border border-border"
+        onPointerMove={(event) => {
+          const bounds = event.currentTarget.getBoundingClientRect();
+          const fraction = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
+          setHoverIdx(Math.round(fraction * Math.max(0, bars.length - 1)));
+        }}
+        onPointerLeave={() => setHoverIdx(null)}
+        role="img"
+        aria-label="Smoothed precipitation intensity over the next 60 minutes"
       >
-        {bars.map((m, i) => {
-          const ratio = m.precip / max;
-          const heightPct = m.precip > 0 ? Math.max(8, ratio * 100) : 4;
-          const color =
-            m.precip > 0.05
-              ? "bg-warning"
-              : m.precip > 0.02
-                ? "bg-primary"
-                : m.precip > 0.005
-                  ? "bg-primary/60"
-                  : m.precipProb > 30
-                    ? "bg-primary/20"
-                    : "bg-muted-foreground/15";
-          const isHovered = hoverIdx === i;
-          return (
-            <div
-              key={i}
-              onMouseEnter={() => setHoverIdx(i)}
-              onFocus={() => setHoverIdx(i)}
-              tabIndex={-1}
-              className={`flex-1 rounded-sm ${color} transition-all cursor-pointer ${
-                isHovered ? "ring-2 ring-primary/80 ring-offset-1 ring-offset-surface-2" : ""
-              }`}
-              style={{ height: `${heightPct}%` }}
-              aria-label={`Minute +${i}: ${m.precip.toFixed(3)} inch, ${Math.round(m.precipProb)}% chance`}
-            />
-          );
-        })}
+        <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} preserveAspectRatio="none" className="w-full h-full overflow-visible">
+          <defs>
+            <linearGradient id="minuteCastLine" x1="0" y1="1" x2="0" y2="0">
+              <stop offset="0%" stopColor="#7048f5" />
+              <stop offset="72%" stopColor="#7048f5" />
+              <stop offset="100%" stopColor="#f59e0b" />
+            </linearGradient>
+            <linearGradient id="minuteCastFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#7048f5" stopOpacity="0.24" />
+              <stop offset="100%" stopColor="#7048f5" stopOpacity="0.02" />
+            </linearGradient>
+          </defs>
+          {[0, 10, 20, 30, 40, 50, 60].map((minute) => {
+            const x = (minute / 60) * chartWidth;
+            return <line key={minute} x1={x} x2={x} y1={chartTop} y2={chartBottom} stroke="currentColor" strokeOpacity="0.08" strokeDasharray="3 7" />;
+          })}
+          <path d={areaPath} fill="url(#minuteCastFill)" />
+          <path d={curvePath} fill="none" stroke="url(#minuteCastLine)" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+          {hoverIdx !== null && points[hoverIdx] && (
+            <>
+              <line x1={points[hoverIdx]!.x} x2={points[hoverIdx]!.x} y1={chartTop} y2={chartBottom} stroke="currentColor" strokeOpacity="0.35" strokeDasharray="3 4" />
+              <circle cx={points[hoverIdx]!.x} cy={points[hoverIdx]!.y} r="5" fill="#7048f5" stroke="white" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+            </>
+          )}
+        </svg>
         {hover && hoverIdx !== null && (
           <div
             className="pointer-events-none absolute -top-2 -translate-y-full px-2.5 py-1.5 rounded-lg bg-popover border border-border shadow-lg text-xs font-mono whitespace-nowrap z-10"
@@ -599,8 +597,7 @@ function MinuteCastChart({ minutely }: { minutely: MinutelyPoint[] }) {
               {hoverIdx === 0 ? "Now" : `+${hoverIdx} min`}
             </div>
             <div className="text-muted-foreground">
-              {hover.precip.toFixed(3)}" · {Math.round(hover.precipProb)}% ·{" "}
-              {intensity(hover.precip)}
+              {formatPrecipitation(hover.precip, units, 3)} · {intensity(hover.precip)}
             </div>
           </div>
         )}
@@ -612,6 +609,43 @@ function MinuteCastChart({ minutely }: { minutely: MinutelyPoint[] }) {
       </div>
     </>
   );
+}
+
+function smoothMinuteCastBars(bars: MinutelyPoint[]): MinutelyPoint[] {
+  const weights = [1, 2, 3, 2, 1];
+  const radius = Math.floor(weights.length / 2);
+  return bars.map((bar, index) => {
+    let total = 0;
+    let weightTotal = 0;
+    for (let offset = -radius; offset <= radius; offset++) {
+      const sample = bars[index + offset];
+      if (!sample) continue;
+      const weight = weights[offset + radius]!;
+      total += sample.precip * weight;
+      weightTotal += weight;
+    }
+    return { ...bar, precip: weightTotal > 0 ? total / weightTotal : bar.precip };
+  });
+}
+
+function minuteCastCurvePath(points: Array<{ x: number; y: number }>): string {
+  if (points.length === 0) return "";
+  if (points.length === 1) return `M ${points[0]!.x} ${points[0]!.y}`;
+
+  let path = `M ${points[0]!.x} ${points[0]!.y}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const previous = points[Math.max(0, i - 1)]!;
+    const start = points[i]!;
+    const end = points[i + 1]!;
+    const next = points[Math.min(points.length - 1, i + 2)]!;
+    const minY = Math.min(start.y, end.y);
+    const maxY = Math.max(start.y, end.y);
+    const control1Y = Math.max(minY, Math.min(maxY, start.y + (end.y - previous.y) / 6));
+    const control2Y = Math.max(minY, Math.min(maxY, end.y - (next.y - start.y) / 6));
+    const deltaX = end.x - start.x;
+    path += ` C ${start.x + deltaX / 3} ${control1Y}, ${end.x - deltaX / 3} ${control2Y}, ${end.x} ${end.y}`;
+  }
+  return path;
 }
 
 function Metric({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
@@ -738,6 +772,7 @@ function ForecastRow({
   hourly: HourlyPoint[];
 }) {
   const [open, setOpen] = useState(false);
+  const { units } = usePreferences();
   const date = parseCalendarDate(day.date);
   const visual = getDailyVisualSummary(day, hourly);
   const label =
@@ -766,30 +801,28 @@ function ForecastRow({
           {(day.precipProb ?? 0) > 40 || visual.dayHasRain ? (
             <>
               {day.precipSum > 0 && (
-                <span className="font-mono">💧 {day.precipSum.toFixed(2)}"</span>
+                <span className="font-mono">💧 {formatPrecipitation(day.precipSum, units)}</span>
               )}
-              <span className="font-mono">
-                {(day.precipProb ?? 0) > 40 ? `${day.precipProb}%` : "Rain"}
-              </span>
+              <span className="font-mono">Rain</span>
             </>
           ) : (
             <span className="font-mono text-muted-foreground/40">—</span>
           )}
         </span>
         <span className="font-mono text-sm flex items-center gap-2">
-          <span className="font-semibold">{Math.round(day.tMax)}°</span>
-          <span className="text-muted-foreground">{Math.round(day.tMin)}°</span>
+          <span className="font-semibold">{Math.round(toDisplayTemperature(day.tMax, units))}°</span>
+          <span className="text-muted-foreground">{Math.round(toDisplayTemperature(day.tMin, units))}°</span>
           <ChevronDown className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} />
         </span>
       </button>
       {open && (
         <div className="px-4 sm:px-12 pb-4 text-xs text-muted-foreground space-y-3">
           <p className="text-foreground/80 text-sm">
-            {forecastNarrative(day, { code: visual.code, cloudCover: visual.cloudCover })}
+            {forecastNarrative(day, { code: visual.code, cloudCover: visual.cloudCover }, units)}
           </p>
           <p>
-            High {Math.round(day.tMax)}°F · Low {Math.round(day.tMin)}°F · Precip{" "}
-            {day.precipSum.toFixed(2)}" · Chance {day.precipProb ?? 0}%
+            High {formatTemperature(day.tMax, units)} · Low {formatTemperature(day.tMin, units)} · Precip{" "}
+            {formatPrecipitation(day.precipSum, units)}
           </p>
           <HourlyGraph hours={hourly.filter((h) => localDateKey(h.time) === day.date)} />
         </div>
@@ -845,7 +878,15 @@ function syncedMinutely(
   base: MinutelyPoint[],
   radar: { intensity: number; hasRain: boolean; checked?: boolean },
   current?: CurrentWeather,
+  radarProjection: number[] = [],
 ): MinutelyPoint[] {
+  if (radarProjection.length >= 60) {
+    return radarProjection.slice(0, 60).map((precip, i) => ({
+      time: base[i]?.time ?? new Date(Date.now() + i * 60_000).toISOString(),
+      precip,
+      precipProb: precip > 0 ? 80 : 0,
+    }));
+  }
   const currentHasRain = current ? isRainWeatherCode(current.weatherCode) : false;
   const boosted = base.map((m) => ({
     ...m,

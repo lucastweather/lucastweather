@@ -1,13 +1,12 @@
 import { useEffect, useState } from "react";
-import { X, MapPin, Wind, Droplets, Thermometer, ExternalLink, Star } from "lucide-react";
+import { X, MapPin, Wind, Droplets, Thermometer, ExternalLink } from "lucide-react";
 import {
   fetchWeather,
   weatherIcon,
   weatherLabel,
   type CurrentWeather,
 } from "@/lib/weather";
-import { useSubscription } from "@/lib/auth-store";
-import { useFavorites } from "@/lib/favorites-store";
+import { formatTemperature, formatWind, usePreferences } from "@/lib/preferences";
 
 export type LightboxCam = {
   id: string;
@@ -46,9 +45,7 @@ export default function CameraLightbox({
   onClose: () => void;
 }) {
   const [wx, setWx] = useState<CurrentWeather | null>(null);
-  const { subscribed } = useSubscription();
-  const { isFavoriteCamera, addCamera, remove } = useFavorites();
-  const isFav = isFavoriteCamera(cam.id);
+  const { units } = usePreferences();
 
   useEffect(() => {
     let cancelled = false;
@@ -71,14 +68,6 @@ export default function CameraLightbox({
     };
   }, [onClose]);
 
-  async function toggleFavorite() {
-    if (!subscribed) return;
-    if (isFav) {
-      await remove("camera", cam.id);
-    } else {
-      await addCamera({ id: cam.id, name: cam.name, region: cam.region });
-    }
-  }
 
   return (
     <div
@@ -114,27 +103,6 @@ export default function CameraLightbox({
             </div>
           </div>
           <div className="flex items-center gap-2 pointer-events-auto">
-            <button
-              onClick={toggleFavorite}
-              disabled={!subscribed}
-              className={`size-10 rounded-full flex items-center justify-center backdrop-blur transition-colors ${
-                isFav
-                  ? "bg-warning/90 text-warning-foreground hover:bg-warning"
-                  : subscribed
-                    ? "bg-black/50 text-white hover:bg-black/70"
-                    : "bg-black/30 text-white/40 cursor-not-allowed"
-              }`}
-              title={
-                subscribed
-                  ? isFav
-                    ? "Remove from favorites"
-                    : "Add to favorites"
-                  : "Premium only"
-              }
-              aria-label="Favorite"
-            >
-              <Star className={`size-5 ${isFav ? "fill-current" : ""}`} />
-            </button>
             <a
               href={externalUrl(cam)}
               target="_blank"
@@ -164,21 +132,21 @@ export default function CameraLightbox({
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="text-2xl sm:text-3xl font-semibold leading-none">
-                    {Math.round(wx.temperature)}°F
+                    {formatTemperature(wx.temperature, units)}
                   </div>
                   <div className="text-[11px] sm:text-xs text-white/80 mt-1 truncate">
                     {weatherLabel(wx.weatherCode, wx.cloudCover, wx.isDay)} · Feels{" "}
-                    {Math.round(wx.apparent)}°
+                    {formatTemperature(wx.apparent, units)}
                   </div>
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-1.5 mt-2 text-[10px]">
                 <MiniPill icon={<Wind className="size-3" />}>
-                  {Math.round(wx.windSpeed)} mph
+                  {formatWind(wx.windSpeed, units)}
                 </MiniPill>
                 <MiniPill icon={<Droplets className="size-3" />}>{wx.humidity}%</MiniPill>
                 <MiniPill icon={<Thermometer className="size-3" />}>
-                  {Math.round(wx.dewPoint)}°
+                  {formatTemperature(wx.dewPoint, units)}
                 </MiniPill>
               </div>
             </div>

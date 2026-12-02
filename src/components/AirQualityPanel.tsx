@@ -32,7 +32,7 @@ export default function AirQualityPanel({ lat, lon }: { lat: number; lon: number
         </span>
         Air Quality & Pollen
         <span className="chip px-2 py-0.5 text-[10px] text-primary border-primary/40">
-          US AQI · CAMS blend
+          Feed unavailable
 
         </span>
       </h2>
@@ -44,7 +44,7 @@ export default function AirQualityPanel({ lat, lon }: { lat: number; lon: number
           {/* AQI dial */}
           <div className="chip p-5 flex flex-col items-center justify-center text-center">
             <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono mb-1">
-              US AQI
+          Feed unavailable
             </div>
             <div
               className="text-5xl font-semibold tabular-nums"

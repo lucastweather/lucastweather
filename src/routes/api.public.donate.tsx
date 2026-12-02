@@ -65,7 +65,7 @@ export const Route = createFileRoute("/api/public/donate")({
                     name: recurring
                       ? "Monthly support for Lucast Weather"
                       : "Donation to Lucast Weather",
-                    description: "Helps keep Lucast Weather free, fast, and ad-light.",
+                    description: "Helps keep Lucast Weather free and fast.",
                   },
                   unit_amount: unitAmount,
                 },

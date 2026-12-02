@@ -1,8 +1,7 @@
-import { Camera, MapPin, ExternalLink, Map as MapIcon, Grid3x3, Star, Maximize2 } from "lucide-react";
+import { Camera, MapPin, ExternalLink, Map as MapIcon, Grid3x3, Maximize2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import CameraLightbox from "@/components/CameraLightbox";
-import { useFavorites } from "@/lib/favorites-store";
-import { useSubscription } from "@/lib/auth-store";
+import { formatDistance, usePreferences } from "@/lib/preferences";
 
 type CamSource =
   | { kind: "iframe"; url: string }
@@ -140,6 +139,7 @@ export default function WeatherCameras({
   lat: number;
   lon: number;
 }) {
+  const { units } = usePreferences();
   const nearest = useMemo(() => {
     const ranked = CAMERAS.map((c) => ({
       cam: c,
@@ -151,36 +151,8 @@ export default function WeatherCameras({
   const [activeCam, setActiveCam] = useState<Cam | null>(null);
   const [view, setView] = useState<"grid" | "theater" | "map">("grid");
   const [theaterCam, setTheaterCam] = useState<Cam | null>(null);
-  const { subscribed } = useSubscription();
-  const { cameras: favCams, isFavoriteCamera, addCamera, remove } = useFavorites();
 
-  const favCamObjects = useMemo(() => {
-    return favCams
-      .map((f) => CAMERAS.find((c) => c.id === f.ref_id))
-      .filter((c): c is Cam => !!c);
-  }, [favCams]);
-
-  const displayCams = useMemo(() => {
-    if (!subscribed || favCamObjects.length === 0) return nearest;
-    const favIds = new Set(favCamObjects.map((c) => c.id));
-    const nearestNoFav = nearest.filter((n) => !favIds.has(n.cam.id));
-    return [
-      ...favCamObjects.map((cam) => ({
-        cam,
-        dist: haversineMi(lat, lon, cam.lat, cam.lon),
-      })),
-      ...nearestNoFav,
-    ];
-  }, [favCamObjects, nearest, lat, lon, subscribed]);
-
-  async function toggleFav(cam: Cam) {
-    if (!subscribed) return;
-    if (isFavoriteCamera(cam.id)) {
-      await remove("camera", cam.id);
-    } else {
-      await addCamera({ id: cam.id, name: cam.name, region: cam.region });
-    }
-  }
+  const displayCams = nearest;
 
   return (
     <section className="panel p-6">
@@ -243,9 +215,7 @@ export default function WeatherCameras({
         />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {displayCams.map(({ cam, dist }) => {
-            const isFav = isFavoriteCamera(cam.id);
-            return (
+          {displayCams.map(({ cam, dist }) => (
               <div
                 key={cam.id}
                 className="rounded-xl overflow-hidden border border-border bg-surface-2 group"
@@ -271,31 +241,12 @@ export default function WeatherCameras({
                   <div className="absolute top-2 left-2 chip px-1.5 py-0.5 text-[10px] font-mono flex items-center gap-1 z-10">
                     <span className="size-1.5 rounded-full bg-danger animate-pulse" /> LIVE
                   </div>
-                  {subscribed && (
-                    <button
-                      onClick={() => toggleFav(cam)}
-                      className={`absolute top-2 right-2 size-7 rounded-full backdrop-blur flex items-center justify-center transition-colors z-10 ${
-                        isFav
-                          ? "bg-warning/90 text-warning-foreground"
-                          : "bg-black/50 text-white hover:bg-black/70"
-                      }`}
-                      aria-label={isFav ? "Remove favorite" : "Add favorite"}
-                      title={isFav ? "Remove favorite" : "Add favorite"}
-                    >
-                      <Star className={`size-3.5 ${isFav ? "fill-current" : ""}`} />
-                    </button>
-                  )}
-                  {isFav && (
-                    <div className="absolute bottom-2 left-2 chip px-1.5 py-0.5 text-[10px] font-mono text-warning border-warning/40 z-10">
-                      ★ Favorite
-                    </div>
-                  )}
                 </div>
                 <div className="p-2.5 flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="text-xs font-medium truncate">{cam.name}</div>
                     <div className="text-[11px] text-muted-foreground font-mono flex items-center gap-1 mt-0.5">
-                      <MapPin className="size-3" /> {cam.region} · {dist.toFixed(0)} mi
+                      <MapPin className="size-3" /> {cam.region} · {formatDistance(dist, units)}
                     </div>
                   </div>
                   <a
@@ -310,13 +261,11 @@ export default function WeatherCameras({
                   </a>
                 </div>
               </div>
-            );
-          })}
+            ))}
         </div>
       )}
       <p className="text-[10px] text-muted-foreground mt-3 font-mono">
         Reliable public park camera feeds with fullscreen viewing and live weather overlay.
-        {!subscribed && " Upgrade to Premium to favorite cameras."}
       </p>
 
       {activeCam && (

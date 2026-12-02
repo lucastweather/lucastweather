@@ -22,7 +22,7 @@ export type ModelHour = {
 };
 
 const URL_BASE = "https://api.met.no/weatherapi/locationforecast/2.0/complete";
-const UA = "LucastWeather/1.0 (https://lucastweather.lovable.app)";
+const UA = "LucastWeather/1.0 (https://lucastweather.vercel.app)";
 
 const cToF = (c: number) => c * 1.8 + 32;
 const msToMph = (m: number) => m * 2.236936;
