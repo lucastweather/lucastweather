@@ -54,29 +54,44 @@ def weather_code(temp_k: float, precip_in: float, cloud_pct: float) -> int:
 
 def download_model(model: str, target: Path) -> datetime:
     config = MODEL_CONFIG[model]
-    client = Client(source="aws", model=config["model"], resol="0p25")
-    params = PARAMETERS
-    try:
-        result = client.retrieve(
-            stream="oper",
-            type="fc",
-            param=params,
-            step=config["steps"],
-            target=str(target),
-        )
-    except Exception as first_error:
+    # The upstream client defaults to 500 retries with a two-minute backoff.
+    # A missing open-data object could otherwise keep the scheduled worker
+    # occupied for many hours without surfacing the actual provider response.
+    params_to_try = [
+        PARAMETERS,
         # Cloud cover was not included in every AIFS open-data cycle at launch.
-        params = ["2t", "2d", "10u", "10v", "msl", "tp"]
-        try:
-            result = client.retrieve(
-                stream="oper",
-                type="fc",
-                param=params,
-                step=config["steps"],
-                target=str(target),
-            )
-        except Exception:
-            raise first_error
+        ["2t", "2d", "10u", "10v", "msl", "tp"],
+    ]
+    failures = []
+    result = None
+    # ECMWF publishes the same open data to AWS, Google Cloud and Azure. Try
+    # another official mirror when one is temporarily returning 503s.
+    for source in ("aws", "google", "azure", "ecmwf"):
+        client = Client(
+            source=source,
+            model=config["model"],
+            resol="0p25",
+            maximum_retries=2,
+            retry_after=3,
+            use_server_retry_after=False,
+        )
+        for params in params_to_try:
+            target.unlink(missing_ok=True)
+            try:
+                result = client.retrieve(
+                    stream="oper",
+                    type="fc",
+                    param=params,
+                    step=config["steps"],
+                    target=str(target),
+                )
+                break
+            except Exception as error:
+                failures.append(f"{source} ({','.join(params)}): {error}")
+        if result is not None:
+            break
+    if result is None:
+        raise RuntimeError("All ECMWF sources failed: " + " | ".join(failures))
     if not target.exists() or target.stat().st_size == 0:
         raise RuntimeError(f"ECMWF {model} returned an empty GRIB file")
     return result.datetime.replace(tzinfo=timezone.utc)
