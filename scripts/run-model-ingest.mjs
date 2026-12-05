@@ -1,0 +1,82 @@
+import { del, list, put } from "@vercel/blob";
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
+const token = process.env.BLOB_READ_WRITE_TOKEN;
+if (!token) throw new Error("BLOB_READ_WRITE_TOKEN is required");
+
+const requestBlobs = await list({ prefix: "model-queue/", limit: 100 });
+const now = Date.now();
+const pending = [];
+for (const blob of requestBlobs.blobs) {
+  try {
+    const response = await fetch(blob.url, { cache: "no-store" });
+    if (!response.ok) continue;
+    const item = await response.json();
+    if (now - Number(item.requestedAt) > 48 * 60 * 60 * 1000) {
+      await del(blob.url);
+      continue;
+    }
+    pending.push({ ...item, blobUrl: blob.url });
+  } catch (error) {
+    console.error(`Skipping unreadable queue record ${blob.pathname}:`, error);
+  }
+}
+
+// Keep the app's out-of-box location warm before a visitor opens the page.
+const defaultCoordinates = { lat: 40.71, lon: -74.01 };
+const defaultKey = Buffer.from(`${defaultCoordinates.lat.toFixed(2)},${defaultCoordinates.lon.toFixed(2)}`).toString("base64url");
+const defaultCache = await list({ prefix: `model-cache/${defaultKey}.json`, limit: 1 });
+const defaultAlreadyPending = pending.some((item) => item.key === defaultKey);
+if (
+  !defaultAlreadyPending &&
+  (!defaultCache.blobs[0] || now - defaultCache.blobs[0].uploadedAt.getTime() > 8 * 60 * 60 * 1000)
+) {
+  pending.push({ key: defaultKey, ...defaultCoordinates, requestedAt: now });
+}
+
+if (pending.length === 0) {
+  console.log("No recent locations are waiting for model data.");
+  process.exit(0);
+}
+
+// Limit one scheduled run to a bounded batch; the rest stay queued.
+const batch = pending.slice(0, 20);
+const temp = await mkdtemp(join(tmpdir(), "lucast-model-ingest-"));
+const inputPath = join(temp, "requests.json");
+const outputDir = join(temp, "forecasts");
+await writeFile(inputPath, JSON.stringify(batch.map(({ key, lat, lon }) => ({ key, lat, lon }))));
+
+try {
+  await execFileAsync(process.env.PYTHON ?? "python3", [
+    resolve("scripts/ingest-ecmwf.py"),
+    inputPath,
+    outputDir,
+  ], { maxBuffer: 16 * 1024 * 1024 });
+
+  const completed = new Set();
+  for (const file of await readdir(outputDir)) {
+    if (!file.endsWith(".json")) continue;
+    const key = file.slice(0, -5);
+    const body = await readFile(join(outputDir, file), "utf8");
+    await put(`model-cache/${key}.json`, body, {
+      access: "public",
+      addRandomSuffix: false,
+      allowOverwrite: true,
+      contentType: "application/json",
+      ttlDays: 3,
+    });
+    completed.add(key);
+  }
+
+  for (const request of batch) {
+    if (completed.has(request.key)) await del(request.blobUrl);
+  }
+  console.log(`Published ${completed.size} ECMWF model forecasts.`);
+} finally {
+  await rm(temp, { recursive: true, force: true });
+}

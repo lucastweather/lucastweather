@@ -1,0 +1,36 @@
+name: Download ECMWF model forecasts
+
+on:
+  schedule:
+    # Open-data cycles are typically complete 7–9 hours after their start.
+    - cron: "30 2,8,14,20 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ecmwf-model-ingest
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/requirements-model-ingest.txt
+      - run: npm ci
+      - run: python -m pip install -r scripts/requirements-model-ingest.txt
+      - name: Download, sample and cache model data
+        run: node scripts/run-model-ingest.mjs
+        env:
+          BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}

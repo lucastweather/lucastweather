@@ -13,6 +13,8 @@ export default function PageShell({ children }: { children: ReactNode }) {
         <span className="mx-2 text-border">·</span>
         AI hyperlocal forecasts
         <span className="mx-2 text-border">·</span>
+        ECMWF IFS and AIFS model data (CC BY 4.0)
+        <span className="mx-2 text-border">·</span>
         NOAA and NWS observations
         <span className="mx-2 text-border">·</span>
         USGS seismic data

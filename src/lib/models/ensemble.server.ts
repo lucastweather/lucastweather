@@ -6,6 +6,7 @@
  * forecast trace. Daily values are derived from the available model hours.
  */
 
+import { getDownloadedModelHours, enqueueModelDownload } from "./model-cache.server";
 import { fetchMetNoHourly, type ModelHour } from "./metno.server.ts";
 import { fetchNwsHourly } from "./nws-grid.server.ts";
 
@@ -247,13 +248,23 @@ export async function buildEnsembleForecast(
   forecastDays = 16,
   timezone?: string,
 ): Promise<EnsembleResult> {
-  const [global, nws] = await Promise.all([
-    fetchMetNoHourly(lat, lon),
+  const downloaded = await getDownloadedModelHours(lat, lon);
+  if (!downloaded) await enqueueModelDownload(lat, lon);
+
+  const [metNoResult, nwsResult] = await Promise.allSettled([
+    downloaded ? Promise.resolve<ModelHour[]>([]) : fetchMetNoHourly(lat, lon),
     fetchNwsHourly(lat, lon),
   ]);
 
-  const members: ModelHour[][] = [global];
-  if (nws && nws.length > 0) members.push(nws);
+  const members: ModelHour[][] = [];
+  if (downloaded?.length) members.push(downloaded);
+  else if (metNoResult.status === "fulfilled" && metNoResult.value.length) {
+    members.push(metNoResult.value);
+  }
+  if (nwsResult.status === "fulfilled" && nwsResult.value?.length) {
+    members.push(nwsResult.value);
+  }
+  if (members.length === 0) throw new Error("Forecast data is temporarily unavailable");
   const merged = blend(members).sort((a, b) => a.timeMs - b.timeMs);
 
   for (const h of merged) {
