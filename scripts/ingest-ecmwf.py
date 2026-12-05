@@ -178,6 +178,34 @@ def blend_models(ifs: list[dict], aifs: list[dict]) -> list[dict]:
     return sorted(blended, key=lambda row: row["timeMs"])
 
 
+def interpolate_hourly(points: list[dict]) -> list[dict]:
+    """Expand native 3/6-hour model output to the app's hourly forecast grid."""
+    if len(points) < 2:
+        return points
+    result = [dict(points[0])]
+    result[0]["precip"] = 0.0
+    continuous = (
+        "temp", "dewPoint", "humidity", "pressure", "windSpeed", "windGust",
+        "precipProb", "cloudCover", "uvIndex",
+    )
+    for left, right in zip(points, points[1:]):
+        gap = max(1, round((right["timeMs"] - left["timeMs"]) / 3_600_000))
+        angle_delta = ((right["windDirection"] - left["windDirection"] + 180) % 360) - 180
+        for hour in range(1, gap + 1):
+            fraction = hour / gap
+            row = dict(left)
+            row["timeMs"] = left["timeMs"] + hour * 3_600_000
+            for key in continuous:
+                row[key] = left[key] + (right[key] - left[key]) * fraction
+            row["windDirection"] = (left["windDirection"] + angle_delta * fraction) % 360
+            # Model precipitation is accumulated since the previous lead; spread
+            # that interval's total evenly across its constituent hourly rows.
+            row["precip"] = right["precip"] / gap
+            row["weatherCode"] = left["weatherCode"] if fraction < 0.5 else right["weatherCode"]
+            result.append(row)
+    return result
+
+
 def main() -> None:
     request_file = Path(sys.argv[1])
     output_dir = Path(sys.argv[2])
@@ -212,6 +240,7 @@ def main() -> None:
         hours = blend_models(members[0], members[1]) if len(members) > 1 else members[0]
         if len(hours) < 24:
             continue
+        hours = interpolate_hourly(hours)
         (output_dir / f"{site['key']}.json").write_text(
             json.dumps({"generatedAt": generated_at, "hours": hours}, separators=(",", ":")),
             encoding="utf-8",
