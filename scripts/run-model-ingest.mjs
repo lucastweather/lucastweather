@@ -1,11 +1,19 @@
 import { del, list, put } from "@vercel/blob";
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { promisify } from "node:util";
 
-const execFileAsync = promisify(execFile);
+function runPython(args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.env.PYTHON ?? "python3", args, { stdio: "inherit" });
+    child.once("error", reject);
+    child.once("exit", (code, signal) => {
+      if (code === 0) resolve();
+      else reject(new Error(`Model ingest exited with ${signal ?? `code ${code}`}`));
+    });
+  });
+}
 const token = process.env.BLOB_READ_WRITE_TOKEN;
 if (!token) throw new Error("BLOB_READ_WRITE_TOKEN is required");
 
@@ -52,11 +60,11 @@ const outputDir = join(temp, "forecasts");
 await writeFile(inputPath, JSON.stringify(batch.map(({ key, lat, lon }) => ({ key, lat, lon }))));
 
 try {
-  await execFileAsync(process.env.PYTHON ?? "python3", [
+  await runPython([
     resolve("scripts/ingest-ecmwf.py"),
     inputPath,
     outputDir,
-  ], { maxBuffer: 16 * 1024 * 1024 });
+  ]);
 
   const completed = new Set();
   for (const file of await readdir(outputDir)) {

@@ -9,7 +9,13 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from eccodes import codes_get, codes_grib_find_nearest, codes_grib_new_from_file, codes_release
+from eccodes import (
+    codes_get,
+    codes_get_double_element,
+    codes_grib_find_nearest,
+    codes_grib_new_from_file,
+    codes_release,
+)
 from ecmwf.opendata import Client
 
 
@@ -78,14 +84,22 @@ def download_model(model: str, target: Path) -> datetime:
 
 def read_nearest_fields(path: Path, sites: list[dict]) -> dict[str, dict[int, dict[str, float]]]:
     output = {site["key"]: {} for site in sites}
+    grid_indices: dict[str, int] = {}
     with path.open("rb") as source:
         while handle := codes_grib_new_from_file(source):
             try:
                 short_name = codes_get(handle, "shortName")
                 step = int(codes_get(handle, "endStep"))
                 for site in sites:
-                    nearest = codes_grib_find_nearest(handle, site["lat"], site["lon"])[0]
-                    output[site["key"]].setdefault(step, {})[short_name] = float(nearest["value"])
+                    key = site["key"]
+                    # All selected fields in one ECMWF retrieval use the same
+                    # regular 0.25-degree grid and value ordering. Find each
+                    # grid point once, then read that index in every field.
+                    if key not in grid_indices:
+                        nearest = codes_grib_find_nearest(handle, site["lat"], site["lon"])[0]
+                        grid_indices[key] = int(nearest["index"])
+                    value = codes_get_double_element(handle, "values", grid_indices[key])
+                    output[key].setdefault(step, {})[short_name] = float(value)
             finally:
                 codes_release(handle)
     return output
@@ -164,11 +178,13 @@ def main() -> None:
     for model in ("ifs", "aifs"):
         target = tmp / f"{model}.grib2"
         try:
+            print(f"Downloading ECMWF {model.upper()}…", flush=True)
             base = download_model(model, target)
+            print(f"Sampling ECMWF {model.upper()} fields…", flush=True)
             model_results[model] = (base, read_nearest_fields(target, sites))
-            print(f"Downloaded ECMWF {model.upper()} from {base.isoformat()}")
+            print(f"Downloaded and sampled ECMWF {model.upper()} from {base.isoformat()}", flush=True)
         except Exception as error:
-            print(f"ECMWF {model.upper()} ingest failed: {error}", file=sys.stderr)
+            print(f"ECMWF {model.upper()} ingest failed: {error}", file=sys.stderr, flush=True)
 
     if not model_results:
         raise RuntimeError("Neither ECMWF IFS nor AIFS data could be downloaded")
