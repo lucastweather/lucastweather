@@ -6,7 +6,14 @@
  * forecast trace. Daily values are derived from the available model hours.
  */
 
-import { getDownloadedModelHours, enqueueModelDownload } from "./model-cache.server";
+import {
+  getDownloadedModelHours,
+  enqueueModelDownload,
+  enqueueRapidModelDownload,
+  rapidForecastIsStale,
+  supportsRapidModelRegion,
+  type RapidPrecipPoint,
+} from "./model-cache.server";
 import { fetchMetNoHourly, type ModelHour } from "./metno.server.ts";
 import { fetchNwsHourly } from "./nws-grid.server.ts";
 
@@ -177,6 +184,38 @@ function blend(members: ModelHour[][]): ModelHour[] {
   });
 }
 
+function buildMinutelyFromRapidModels(
+  points: RapidPrecipPoint[] | undefined,
+  nowMs: number,
+): EnsembleResult["minutely"] | null {
+  if (!points?.length) return null;
+  if (!points.some((point) => point.timeMs > nowMs && point.timeMs <= nowMs + 60 * 60 * 1000)) {
+    return null;
+  }
+  const byModel = new Map<string, RapidPrecipPoint[]>();
+  for (const point of points) {
+    const list = byModel.get(point.model) ?? [];
+    list.push(point);
+    byModel.set(point.model, list);
+  }
+  for (const list of byModel.values()) list.sort((a, b) => a.timeMs - b.timeMs);
+
+  return Array.from({ length: 60 }, (_, minute) => {
+    const timeMs = nowMs + minute * 60_000;
+    const samples = Array.from(byModel.values())
+      .map((list) => list.find((point) => point.timeMs > timeMs && point.timeMs <= timeMs + 2 * 60 * 60 * 1000))
+      .filter((point): point is RapidPrecipPoint => Boolean(point));
+    const precip = samples.length > 0
+      ? samples.reduce((total, point) => total + point.precip / 60, 0) / samples.length
+      : 0;
+    return {
+      time: new Date(timeMs).toISOString(),
+      precip,
+      precipProb: precip > 0.0001 ? 70 : 5,
+    };
+  });
+}
+
 function apparentTemp(tempF: number, humidity: number, windMph: number): number {
   if (tempF <= 50 && windMph > 3) {
     const v = Math.pow(windMph, 0.16);
@@ -250,6 +289,9 @@ export async function buildEnsembleForecast(
 ): Promise<EnsembleResult> {
   const downloaded = await getDownloadedModelHours(lat, lon);
   if (!downloaded) await enqueueModelDownload(lat, lon);
+  if (supportsRapidModelRegion(lat, lon) && rapidForecastIsStale(downloaded)) {
+    void enqueueRapidModelDownload(lat, lon);
+  }
 
   const [metNoResult, nwsResult] = await Promise.allSettled([
     downloaded ? Promise.resolve<ModelHour[]>([]) : fetchMetNoHourly(lat, lon),
@@ -257,7 +299,7 @@ export async function buildEnsembleForecast(
   ]);
 
   const members: ModelHour[][] = [];
-  if (downloaded?.length) members.push(downloaded);
+  if (downloaded?.hours.length) members.push(downloaded.hours);
   else if (metNoResult.status === "fulfilled" && metNoResult.value.length) {
     members.push(metNoResult.value);
   }
@@ -327,7 +369,7 @@ export async function buildEnsembleForecast(
   const daily = buildDailyForecastFromHourly(hours, forecastDays, offsetSeconds, lat, lon);
 
   // ---- minute-level nowcast, downscaled from the ensemble hourly trace ----
-  const minutely: Array<{ time: string; precip: number; precipProb: number }> = [];
+  const fallbackMinutely: Array<{ time: string; precip: number; precipProb: number }> = [];
   const upcoming = merged.filter((h) => h.timeMs >= nowMs - 3600000).slice(0, 3);
   if (upcoming.length >= 2) {
     for (let m = 0; m < 60; m++) {
@@ -339,9 +381,11 @@ export async function buildEnsembleForecast(
       const f = Math.max(0, Math.min(1, (tMs - upcoming[lo].timeMs) / span));
       const precip = ((upcoming[lo].precip / 60) * (1 - f) + (upcoming[hi].precip / 60) * f);
       const prob = upcoming[lo].precipProb * (1 - f) + upcoming[hi].precipProb * f;
-      minutely.push({ time: new Date(tMs).toISOString(), precip, precipProb: prob });
+      fallbackMinutely.push({ time: new Date(tMs).toISOString(), precip, precipProb: prob });
     }
   }
+
+  const minutely = buildMinutelyFromRapidModels(downloaded?.rapidPrecip, nowMs) ?? fallbackMinutely;
 
   return { current, daily, hourly, minutely, utcOffsetSeconds: offsetSeconds };
 }

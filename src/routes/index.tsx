@@ -409,8 +409,8 @@ function WeatherPage() {
         />
         <p className="mt-2 text-[11px] text-muted-foreground">
           {radarProjection.length >= 60
-            ? "Projected from storm movement in recent radar scans."
-            : "Radar projection is temporarily unavailable; showing the weather forecast."}
+            ? "Radar projection is combined with available high-resolution short-range model precipitation guidance."
+            : "Showing available short-range model precipitation guidance; radar projection is temporarily unavailable."}
         </p>
         <div className="mt-3 flex gap-3 text-xs text-muted-foreground">
           <span className="flex items-center gap-1">
@@ -883,8 +883,10 @@ function syncedMinutely(
   if (radarProjection.length >= 60) {
     return radarProjection.slice(0, 60).map((precip, i) => ({
       time: base[i]?.time ?? new Date(Date.now() + i * 60_000).toISOString(),
-      precip,
-      precipProb: precip > 0 ? 80 : 0,
+      // Keep model rain in the trace when extrapolated radar echoes are
+      // absent or weaker than the CAM signal.
+      precip: Math.max(precip, base[i]?.precip ?? 0),
+      precipProb: Math.max(precip > 0 ? 80 : 0, base[i]?.precipProb ?? 0),
     }));
   }
   const currentHasRain = current ? isRainWeatherCode(current.weatherCode) : false;
@@ -896,8 +898,9 @@ function syncedMinutely(
   if (radar.checked && !radar.hasRain && !currentHasRain) {
     return boosted.map((m) => ({
       ...m,
-      precip: 0,
-      precipProb: Math.min(m.precipProb, 20),
+      // A clear scan describes conditions now; keep model precipitation that
+      // arrives later in the 60-minute window instead of erasing the CAM run.
+      precipProb: m.precip > 0 ? Math.max(40, m.precipProb) : Math.min(m.precipProb, 20),
     }));
   }
 

@@ -1,0 +1,35 @@
+name: Refresh short-range model precipitation
+
+on:
+  schedule:
+    - cron: "15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weather-model-ingest
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/requirements-model-ingest.txt
+      - run: npm ci
+      - run: python -m pip install -r scripts/requirements-model-ingest.txt
+      - name: Sample NOAA RRFS/HRRR and ECCC HRDPS precipitation
+        run: node scripts/run-rapid-model-ingest.mjs
+        env:
+          BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}

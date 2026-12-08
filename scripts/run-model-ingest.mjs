@@ -1,4 +1,4 @@
-import { del, list, put } from "@vercel/blob";
+import { del, get, list, put } from "@vercel/blob";
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -71,7 +71,20 @@ try {
     if (!file.endsWith(".json")) continue;
     const key = file.slice(0, -5);
     const body = await readFile(join(outputDir, file), "utf8");
-    await put(`model-cache/${key}.json`, body, {
+    const forecast = JSON.parse(body);
+    try {
+      const previous = await get(`model-cache/${key}.json`, { access: "public", useCache: false });
+      if (previous?.statusCode === 200) {
+        const cached = await new Response(previous.stream).json();
+        if (Number(cached.rapidUpdatedAt) > Number(forecast.rapidUpdatedAt ?? 0)) {
+          forecast.rapidUpdatedAt = cached.rapidUpdatedAt;
+          forecast.rapidPrecip = cached.rapidPrecip;
+        }
+      }
+    } catch {
+      // A missing or expired model cache is expected on the first ingest.
+    }
+    await put(`model-cache/${key}.json`, JSON.stringify(forecast), {
       access: "public",
       addRandomSuffix: false,
       allowOverwrite: true,

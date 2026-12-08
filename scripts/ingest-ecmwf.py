@@ -270,6 +270,197 @@ def download_ncep_model(
     return cycle, all_fields
 
 
+def current_leads(cycle: datetime, now: datetime, count: int = 2) -> list[int]:
+    first = max(1, math.floor((now - cycle).total_seconds() / 3600) + 1)
+    return list(range(first, first + count))
+
+
+def sample_precip_grib(path: Path, sites: list[dict], base: datetime, step: int, model: str) -> dict[str, list[dict]]:
+    samples: dict[str, list[dict]] = {site["key"]: [] for site in sites}
+    grid_indices: dict[str, int] = {}
+    with path.open("rb") as source:
+        while handle := codes_grib_new_from_file(source):
+            try:
+                if codes_get(handle, "shortName").lower() not in {"tp", "apcp"}:
+                    continue
+                for site in sites:
+                    key = site["key"]
+                    if key not in grid_indices:
+                        nearest = codes_grib_find_nearest(handle, site["lat"], site["lon"])[0]
+                        grid_indices[key] = int(nearest["index"])
+                    value_mm = float(codes_get_double_element(handle, "values", grid_indices[key]))
+                    samples[key].append({
+                        "timeMs": int((base + timedelta(hours=step)).timestamp() * 1000),
+                        "precip": max(0.0, value_mm / 25.4),
+                        "model": model,
+                    })
+            finally:
+                codes_release(handle)
+    return samples
+
+
+def download_rrfs_minute_precip(sites: list[dict], tmp: Path) -> dict[str, list[dict]]:
+    """Read only the hourly APCP messages from NOAA's operational 3 km RRFS GRIBs."""
+    now = datetime.now(timezone.utc)
+    # RRFS core cycles are every 6 hours. Allow three hours for the hourly
+    # precipitation messages to land before selecting that cycle.
+    available = now - timedelta(hours=3)
+    cycle = available.replace(hour=(available.hour // 6) * 6, minute=0, second=0, microsecond=0)
+    steps = current_leads(cycle, now, 3)
+    eligible = [site for site in sites if 24 <= site["lat"] <= 51 and -127 <= site["lon"] <= -64]
+    output = {site["key"]: [] for site in sites}
+    if not eligible:
+        return output
+    target_dir = tmp / "rrfs"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    for step in steps:
+        stem = f"rrfs.t{cycle:%H}z.2dfld.3km.f{step:03d}.conus.grib2"
+        base_url = f"https://noaa-rrfs-ops-pds.s3.amazonaws.com/rrfs.{cycle:%Y%m%d}/{cycle:%H}/{stem}"
+        index_response = requests.get(base_url + ".idx", timeout=30)
+        index_response.raise_for_status()
+        index_lines = index_response.text.splitlines()
+        selected = next((i for i, line in enumerate(index_lines)
+                         if ":APCP:surface:" in line and "acc fcst" in line.lower()), None)
+        if selected is None:
+            raise RuntimeError(f"RRFS index has no surface accumulated precipitation field for f{step:03d}")
+        start = int(index_lines[selected].split(":", 2)[1])
+        end = None
+        for line in index_lines[selected + 1:]:
+            next_start = int(line.split(":", 2)[1])
+            if next_start > start:
+                end = next_start - 1
+                break
+        if end is None:
+            head = requests.head(base_url, timeout=30)
+            head.raise_for_status()
+            end = int(head.headers["Content-Length"]) - 1
+        response = requests.get(base_url, headers={"Range": f"bytes={start}-{end}"}, timeout=90)
+        if response.status_code != 206:
+            raise RuntimeError(f"RRFS did not honor the GRIB byte-range request (HTTP {response.status_code})")
+        grib_path = target_dir / f"rrfs-f{step:03d}-apcp.grib2"
+        grib_path.write_bytes(response.content)
+        fields = sample_precip_grib(grib_path, eligible, cycle, step, "rrfs")
+        for key, points in fields.items():
+            output[key].extend(points)
+        grib_path.unlink(missing_ok=True)
+        print(f"Sampled NOAA RRFS 3 km APCP f{step:03d}", flush=True)
+    return output
+
+
+def download_hrrr_minute_precip(sites: list[dict], tmp: Path) -> dict[str, list[dict]]:
+    """Sample NOAA HRRR precipitation over a small NOMADS subset around US sites."""
+    now = datetime.now(timezone.utc)
+    cycle = ncep_cycle("hrrr")
+    steps = current_leads(cycle, now, 3)
+    eligible = [site for site in sites if 24 <= site["lat"] <= 51 and -127 <= site["lon"] <= -64]
+    output = {site["key"]: [] for site in sites}
+    if not eligible:
+        return output
+    tiles: dict[tuple[int, int], list[dict]] = {}
+    for site in eligible:
+        tiles.setdefault((math.floor((site["lat"] + 90) / 5), math.floor((site["lon"] + 180) / 5)), []).append(site)
+    target_dir = tmp / "hrrr-minute"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    output_steps = set(steps)
+    for (lat_tile, lon_tile), tile_sites in tiles.items():
+        bottom, left = -90 + lat_tile * 5 - 1, -180 + lon_tile * 5 - 1
+        query_base = {
+            "var_APCP": "on", "lev_surface": "on", "subregion": "",
+            "leftlon": max(-180, left), "rightlon": min(180, left + 7),
+            "toplat": min(90, bottom + 7), "bottomlat": max(-90, bottom),
+            "dir": f"/hrrr.{cycle:%Y%m%d}/conus",
+        }
+        grid_indices: dict[str, int] = {}
+        cumulative: dict[str, float] = {site["key"]: 0.0 for site in tile_sites}
+        for step in range(1, max(steps) + 1):
+            lead = f"{step:02d}"
+            query = {**query_base, "file": f"hrrr.t{cycle:%H}z.wrfsfcf{lead}.grib2"}
+            url = "https://nomads.ncep.noaa.gov/cgi-bin/filter_hrrr_2d.pl?" + urlencode(query)
+            response = requests.get(url, timeout=90)
+            if response.status_code == 404:
+                continue
+            response.raise_for_status()
+            if not response.content.startswith(b"GRIB"):
+                raise RuntimeError(f"NOAA NOMADS returned a non-GRIB response for HRRR f{lead}")
+            grib_path = target_dir / f"hrrr-{lat_tile}-{lon_tile}-f{lead}.grib2"
+            grib_path.write_bytes(response.content)
+            fields = read_ncep_nearest_fields(grib_path, tile_sites, grid_indices)
+            for key, rows in fields.items():
+                row = rows.get(step, {})
+                if "tp" in row:
+                    total_mm = row["tp"]
+                    start_step = row.get("tpStart", 0)
+                    if start_step < step - 1:
+                        amount_mm = max(0.0, total_mm - cumulative[key])
+                        cumulative[key] = max(cumulative[key], total_mm)
+                    else:
+                        amount_mm = max(0.0, total_mm)
+                    if step in output_steps:
+                        output[key].append({
+                            "timeMs": int((cycle + timedelta(hours=step)).timestamp() * 1000),
+                            "precip": amount_mm / 25.4,
+                            "model": "hrrr",
+                        })
+            grib_path.unlink(missing_ok=True)
+            print(f"Sampled NOAA HRRR APCP f{lead} for tile {lat_tile}/{lon_tile}", flush=True)
+    return output
+
+
+def download_hrdps_minute_precip(sites: list[dict], tmp: Path) -> dict[str, list[dict]]:
+    """Sample Canada's operational 2.5 km HRDPS hourly precipitation fields."""
+    now = datetime.now(timezone.utc)
+    available = now - timedelta(hours=3)
+    cycle = available.replace(hour=(available.hour // 6) * 6, minute=0, second=0, microsecond=0)
+    steps = current_leads(cycle, now, 2)
+    eligible = [site for site in sites if 37 <= site["lat"] <= 83 and -141 <= site["lon"] <= -48]
+    output = {site["key"]: [] for site in sites}
+    if not eligible:
+        return output
+    target_dir = tmp / "hrdps"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    for step in steps:
+        # HRDPS publishes run-to-date APCP at f001, then a direct 1 h amount.
+        field = "APCP_Sfc" if step == 1 else "APCP-Accum1h_Sfc"
+        lead = f"{step:03d}"
+        filename = f"{cycle:%Y%m%d}T{cycle:%H}Z_MSC_HRDPS-WEonG_{field}_RLatLon0.0225_PT{lead}H.grib2"
+        url = f"https://dd.weather.gc.ca/today/model_hrdps/continental/2.5km/{cycle:%H}/{lead}/{filename}"
+        response = requests.get(url, timeout=90)
+        if response.status_code == 404:
+            continue
+        response.raise_for_status()
+        if not response.content.startswith(b"GRIB"):
+            raise RuntimeError(f"ECCC returned a non-GRIB response for HRDPS f{lead}")
+        grib_path = target_dir / filename
+        grib_path.write_bytes(response.content)
+        fields = sample_precip_grib(grib_path, eligible, cycle, step, "hrdps")
+        for key, points in fields.items():
+            output[key].extend(points)
+        grib_path.unlink(missing_ok=True)
+        print(f"Sampled ECCC HRDPS 2.5 km APCP f{lead}", flush=True)
+    return output
+
+
+def download_rapid_model_precip(sites: list[dict], tmp: Path) -> tuple[int, dict[str, list[dict]]]:
+    updated_at = int(datetime.now(timezone.utc).timestamp() * 1000)
+    output = {site["key"]: [] for site in sites}
+    sources = (
+        ("RRFS", download_rrfs_minute_precip),
+        ("HRRR", download_hrrr_minute_precip),
+        ("HRDPS", download_hrdps_minute_precip),
+    )
+    for label, downloader in sources:
+        try:
+            points_by_site = downloader(sites, tmp)
+            count = sum(len(points) for points in points_by_site.values())
+            if count:
+                for key, points in points_by_site.items():
+                    output[key].extend(points)
+                print(f"Downloaded {count} {label} rapid precipitation samples", flush=True)
+        except Exception as error:
+            print(f"{label} rapid precipitation ingest failed: {error}", file=sys.stderr, flush=True)
+    return updated_at, output
+
+
 def to_hours(
     site: dict,
     model_fields: dict[int, dict[str, float]],
@@ -382,6 +573,19 @@ def main() -> None:
 
     tmp = Path(".model-ingest")
     tmp.mkdir(exist_ok=True)
+    if len(sys.argv) > 3 and sys.argv[3] == "--rapid-only":
+        updated_at, rapid_by_site = download_rapid_model_precip(sites, tmp)
+        if not any(rapid_by_site.values()):
+            raise RuntimeError("No RRFS, HRRR, or HRDPS precipitation samples were available")
+        for site in sites:
+            points = sorted(rapid_by_site.get(site["key"], []), key=lambda point: (point["timeMs"], point["model"]))
+            if points:
+                (output_dir / f"{site['key']}.json").write_text(
+                    json.dumps({"rapidUpdatedAt": updated_at, "rapidPrecip": points}, separators=(",", ":")),
+                    encoding="utf-8",
+                )
+        return
+
     model_results = {}
     for model in ("ifs", "aifs"):
         target = tmp / f"{model}.grib2"
