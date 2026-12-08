@@ -406,7 +406,6 @@ function WeatherPage() {
         </p>
         <MinuteCastChart
           minutely={syncedMinutely(data?.minutely ?? [], radarRain, currentWeather ?? undefined, radarProjection)}
-          units={units}
         />
         <p className="mt-2 text-[11px] text-muted-foreground">
           {radarProjection.length >= 60
@@ -511,7 +510,8 @@ function WeatherPage() {
   );
 }
 
-function MinuteCastChart({ minutely, units }: { minutely: MinutelyPoint[]; units: "imperial" | "metric" }) {
+function MinuteCastChart({ minutely }: { minutely: MinutelyPoint[] }) {
+  const { units } = usePreferences();
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const source =
     minutely.length > 0
