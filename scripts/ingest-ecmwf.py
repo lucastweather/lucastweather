@@ -278,10 +278,20 @@ def current_leads(cycle: datetime, now: datetime, count: int = 2) -> list[int]:
 def sample_precip_grib(path: Path, sites: list[dict], base: datetime, step: int, model: str) -> dict[str, list[dict]]:
     samples: dict[str, list[dict]] = {site["key"]: [] for site in sites}
     grid_indices: dict[str, int] = {}
+    inspected = False
     with path.open("rb") as source:
         while handle := codes_grib_new_from_file(source):
             try:
-                if codes_get(handle, "shortName").lower() not in {"tp", "apcp"}:
+                short_name = codes_get(handle, "shortName").lower()
+                param_id = int(codes_get(handle, "paramId"))
+                if short_name not in {"tp", "apcp"} and param_id not in {61, 228}:
+                    if model == "hrdps" and not inspected:
+                        print(
+                            "ECCC HRDPS first field metadata: "
+                            f"shortName={short_name}, paramId={param_id}, units={codes_get(handle, 'units')}",
+                            flush=True,
+                        )
+                        inspected = True
                     continue
                 for site in sites:
                     key = site["key"]
