@@ -84,7 +84,7 @@ try {
   for (const request of batch) {
     if (completed.has(request.key)) await del(request.blobUrl);
   }
-  console.log(`Published ${completed.size} ECMWF model forecasts.`);
+  console.log(`Published ${completed.size} multi-model forecasts.`);
 } finally {
   await rm(temp, { recursive: true, force: true });
 }

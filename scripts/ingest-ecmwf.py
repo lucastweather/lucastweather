@@ -8,6 +8,9 @@ import math
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlencode
+
+import requests
 
 from eccodes import (
     codes_get,
@@ -120,7 +123,162 @@ def read_nearest_fields(path: Path, sites: list[dict]) -> dict[str, dict[int, di
     return output
 
 
-def to_hours(site: dict, model_fields: dict[str, dict[int, dict[str, float]]], base: datetime) -> list[dict]:
+def read_ncep_nearest_fields(
+    path: Path,
+    sites: list[dict],
+    grid_indices: dict[str, int],
+) -> dict[str, dict[int, dict[str, float]]]:
+    aliases = {"prmsl": "msl", "mslet": "msl", "pres": "msl", "apcp": "tp"}
+    output = {site["key"]: {} for site in sites}
+    with path.open("rb") as source:
+        while handle := codes_grib_new_from_file(source):
+            try:
+                short_name = codes_get(handle, "shortName").lower()
+                key_name = aliases.get(short_name, short_name)
+                if key_name not in {"2t", "2d", "10u", "10v", "msl", "tp", "tcc"}:
+                    continue
+                step = int(codes_get(handle, "endStep"))
+                for site in sites:
+                    key = site["key"]
+                    if key not in grid_indices:
+                        nearest = codes_grib_find_nearest(handle, site["lat"], site["lon"])[0]
+                        grid_indices[key] = int(nearest["index"])
+                    value = codes_get_double_element(handle, "values", grid_indices[key])
+                    row = output[key].setdefault(step, {})
+                    row[key_name] = float(value)
+                    if key_name == "tp":
+                        row["tpStart"] = int(codes_get(handle, "startStep"))
+            finally:
+                codes_release(handle)
+    return output
+
+
+def ncep_cycle(model: str) -> datetime:
+    now = datetime.now(timezone.utc)
+    if model == "hrrr":
+        at = now - timedelta(hours=2)
+        return at.replace(minute=0, second=0, microsecond=0)
+    # GFS 384-hour files take longer to appear than HRRR's short cycles.
+    at = now - timedelta(hours=8)
+    return at.replace(hour=(at.hour // 6) * 6, minute=0, second=0, microsecond=0)
+
+
+def download_ncep_model(
+    sites: list[dict],
+    tmp: Path,
+    model: str,
+) -> tuple[datetime | None, dict[str, dict[int, dict[str, float]]]]:
+    """Download regionalized GFS or HRRR GRIB2 subsets from NOAA NOMADS."""
+    if model == "gfs":
+        cycle = ncep_cycle(model)
+        steps = [*range(0, 73, 3), *range(84, 385, 12)]
+        endpoint = "filter_gfs_0p25.pl"
+        path = "pgrb2.0p25"
+        directory = f"/gfs.{cycle:%Y%m%d}/{cycle:%H}/atmos"
+        params = {
+            "var_TMP": "on", "lev_2_m_above_ground": "on",
+            "var_DPT": "on", "var_UGRD": "on", "lev_10_m_above_ground": "on",
+            "var_VGRD": "on", "var_PRMSL": "on", "lev_mean_sea_level": "on",
+            "var_APCP": "on", "lev_surface": "on",
+            "var_TCDC": "on", "lev_entire_atmosphere": "on",
+        }
+        eligible_sites = sites
+    elif model == "hrrr":
+        cycle = ncep_cycle(model)
+        steps = list(range(0, 19))
+        endpoint = "filter_hrrr_2d.pl"
+        path = "wrfsfc"
+        directory = f"/hrrr.{cycle:%Y%m%d}/conus"
+        params = {
+            "var_TMP": "on", "lev_2_m_above_ground": "on",
+            "var_DPT": "on", "var_UGRD": "on", "lev_10_m_above_ground": "on",
+            "var_VGRD": "on", "var_PRES": "on", "lev_surface": "on",
+            "var_APCP": "on", "var_TCDC": "on", "lev_entire_atmosphere": "on",
+        }
+        eligible_sites = [
+            site for site in sites
+            if 24 <= site["lat"] <= 51
+            and -127 <= site["lon"] <= -64
+        ]
+    else:
+        raise ValueError(f"Unsupported NOAA model: {model}")
+    all_fields = {site["key"]: {} for site in sites}
+    if not eligible_sites:
+        return None, all_fields
+    params["subregion"] = ""
+    # Group queued locations into 5-degree tiles. Each NOAA request then
+    # downloads only the variables and area needed by that tile.
+    tiles: dict[tuple[int, int], list[dict]] = {}
+    for site in eligible_sites:
+        lat_origin = -90 if model == "gfs" else -90
+        lon = site["lon"] % 360 if model == "gfs" else site["lon"]
+        lon_origin = 0 if model == "gfs" else -180
+        lat_tile = math.floor((site["lat"] - lat_origin) / 5)
+        lon_tile = math.floor((lon - lon_origin) / 5)
+        tiles.setdefault((lat_tile, lon_tile), []).append(site)
+
+    target_dir = tmp / model
+    target_dir.mkdir(parents=True, exist_ok=True)
+    for (lat_tile, lon_tile), tile_sites in tiles.items():
+        lat_origin = -90 if model == "gfs" else -90
+        lon_origin = 0 if model == "gfs" else -180
+        bottom = max(-90, lat_origin + lat_tile * 5 - 1)
+        top = min(90, bottom + 7)
+        left = max(lon_origin, lon_origin + lon_tile * 5 - 1)
+        right = min(lon_origin + 360, lon_origin + lon_tile * 5 + 6)
+        grid_indices: dict[str, int] = {}
+        for step in steps:
+            lead = f"{step:03d}" if model == "gfs" else f"{step:02d}"
+            if model == "gfs":
+                filename = f"gfs.t{cycle:%H}z.{path}.f{lead}"
+            else:
+                filename = f"hrrr.t{cycle:%H}z.{path}f{lead}.grib2"
+            query = {
+                **params,
+                "file": filename,
+                "leftlon": left,
+                "rightlon": right,
+                "toplat": top,
+                "bottomlat": bottom,
+                "dir": directory,
+            }
+            url = f"https://nomads.ncep.noaa.gov/cgi-bin/{endpoint}?" + urlencode(query)
+            response = None
+            for attempt in range(3):
+                try:
+                    response = requests.get(url, timeout=120)
+                    if response.status_code == 404:
+                        break
+                    response.raise_for_status()
+                    break
+                except requests.RequestException:
+                    if attempt == 2:
+                        raise
+                    import time
+                    time.sleep(2 * (attempt + 1))
+            if response is None or response.status_code == 404:
+                continue
+            if not response.content.startswith(b"GRIB"):
+                raise RuntimeError(f"NOAA NOMADS returned a non-GRIB response for {model.upper()} f{lead}")
+            grib_path = target_dir / f"tile-{lat_tile}-{lon_tile}-f{lead}.grib2"
+            grib_path.write_bytes(response.content)
+            fields = read_ncep_nearest_fields(grib_path, tile_sites, grid_indices)
+            for key, lead_fields in fields.items():
+                all_fields[key].update(lead_fields)
+            grib_path.unlink(missing_ok=True)
+            print(f"Downloaded {model.upper()} f{lead} for tile {lat_tile}/{lon_tile}", flush=True)
+    return cycle, all_fields
+
+
+def to_hours(
+    site: dict,
+    model_fields: dict[int, dict[str, float]],
+    base: datetime,
+    *,
+    precip_is_interval: bool = False,
+    precip_scale: float = 39.3700787,
+    cloud_is_percent: bool = False,
+) -> list[dict]:
     precip_by_step: dict[int, float] = {}
     previous_total = 0.0
     hours = []
@@ -136,9 +294,16 @@ def to_hours(site: dict, model_fields: dict[str, dict[int, dict[str, float]]], b
         wind_mph = speed * 2.236936
         direction = (math.degrees(math.atan2(-u, -v)) + 360) % 360
         total_m = fields.get("tp", previous_total)
-        precip_in = max(0.0, total_m - previous_total) * 39.3700787
+        if precip_is_interval and fields.get("tpStart", 0) > 0:
+            precip_amount = total_m
+        elif precip_is_interval or total_m < previous_total:
+            precip_amount = max(0.0, total_m - previous_total) if total_m >= previous_total else total_m
+        else:
+            precip_amount = total_m - previous_total
+        precip_in = max(0.0, precip_amount) * precip_scale
         previous_total = max(previous_total, total_m)
-        cloud = max(0.0, min(100.0, fields.get("tcc", 0.4) * 100))
+        cloud_raw = fields.get("tcc", 0.4)
+        cloud = max(0.0, min(100.0, cloud_raw if cloud_is_percent else cloud_raw * 100))
         valid = base + timedelta(hours=step)
         hours.append({
             "timeMs": int(valid.timestamp() * 1000),
@@ -229,15 +394,51 @@ def main() -> None:
         except Exception as error:
             print(f"ECMWF {model.upper()} ingest failed: {error}", file=sys.stderr, flush=True)
 
-    if not model_results:
-        raise RuntimeError("Neither ECMWF IFS nor AIFS data could be downloaded")
+    gfs_cycle = None
+    gfs_fields = None
+    try:
+        print("Downloading NOAA GFS subsets…", flush=True)
+        gfs_cycle, gfs_fields = download_ncep_model(sites, tmp, "gfs")
+        print(f"Downloaded NOAA GFS from {gfs_cycle.isoformat()}", flush=True)
+    except Exception as error:
+        print(f"NOAA GFS ingest failed: {error}", file=sys.stderr, flush=True)
+
+    ncep_results = {}
+    if gfs_cycle is not None and gfs_fields is not None:
+        ncep_results["gfs"] = (gfs_cycle, gfs_fields)
+    try:
+        print("Downloading NOAA HRRR subsets…", flush=True)
+        hrrr_cycle, hrrr_fields = download_ncep_model(sites, tmp, "hrrr")
+        if hrrr_cycle is not None:
+            ncep_results["hrrr"] = (hrrr_cycle, hrrr_fields)
+            print(f"Downloaded NOAA HRRR from {hrrr_cycle.isoformat()}", flush=True)
+    except Exception as error:
+        print(f"NOAA HRRR ingest failed: {error}", file=sys.stderr, flush=True)
+
+    if not model_results and not ncep_results:
+        raise RuntimeError("No ECMWF or NOAA model data could be downloaded")
 
     generated_at = int(datetime.now(timezone.utc).timestamp() * 1000)
     for site in sites:
         members = []
         for model, (base, fields_by_site) in model_results.items():
             members.append(to_hours(site, fields_by_site.get(site["key"], {}), base))
-        hours = blend_models(members[0], members[1]) if len(members) > 1 else members[0]
+        for model, (base, fields_by_site) in ncep_results.items():
+            model_hours = to_hours(
+                site,
+                fields_by_site.get(site["key"], {}),
+                base,
+                precip_is_interval=True,
+                precip_scale=1 / 25.4,
+                cloud_is_percent=True,
+            )
+            if model_hours:
+                members.append(interpolate_hourly(model_hours))
+        if not members:
+            continue
+        hours = members[0]
+        for member in members[1:]:
+            hours = blend_models(hours, member)
         if len(hours) < 24:
             continue
         hours = interpolate_hourly(hours)

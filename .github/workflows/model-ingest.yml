@@ -1,4 +1,4 @@
-name: Download ECMWF model forecasts
+name: Download weather model forecasts
 
 on:
   schedule:
@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ecmwf-model-ingest
+  group: weather-model-ingest
   cancel-in-progress: false
 
 jobs:
