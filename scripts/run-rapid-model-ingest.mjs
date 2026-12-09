@@ -49,7 +49,11 @@ const defaultCoordinates = { lat: 40.71, lon: -74.01 };
 const defaultKey = Buffer.from(`${defaultCoordinates.lat.toFixed(2)},${defaultCoordinates.lon.toFixed(2)}`).toString("base64url");
 if (!pending.some((item) => item.key === defaultKey)) {
   const cached = await readForecast(defaultKey).catch(() => null);
-  if (!cached?.rapidUpdatedAt || now - cached.rapidUpdatedAt > 45 * 60 * 1000) {
+  if (
+    process.env.FORCE_RAPID_REFRESH === "true" ||
+    !cached?.rapidUpdatedAt ||
+    now - cached.rapidUpdatedAt > 45 * 60 * 1000
+  ) {
     pending.unshift({ key: defaultKey, ...defaultCoordinates, requestedAt: now, isDefault: true });
   }
 }

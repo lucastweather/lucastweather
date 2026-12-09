@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: "15 * * * *"
   workflow_dispatch:
+    inputs:
+      force:
+        description: Refresh the default location even when its rapid-model cache is fresh
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -33,3 +39,4 @@ jobs:
         run: node scripts/run-rapid-model-ingest.mjs
         env:
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+          FORCE_RAPID_REFRESH: ${{ github.event_name == 'workflow_dispatch' && inputs.force }}
