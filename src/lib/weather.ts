@@ -1,6 +1,5 @@
-// Weather + geocoding helpers powered by an ensemble of advanced AI-tuned
-// numerical weather models (ECMWF IFS, GFS, ICON, GEM, JMA) blended through
-// our hyperlocal post-processing layer for sub-kilometer accuracy.
+// Weather and geocoding helpers for downloadable ECMWF IFS/AIFS and NOAA GFS
+// forecasts, with NOAA/ECCC rapid-refresh guidance for MinuteCast.
 
 export type GeoResult = {
   id: number;

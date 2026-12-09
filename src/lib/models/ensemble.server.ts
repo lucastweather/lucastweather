@@ -1,9 +1,8 @@
 /**
  * Lucast AI ensemble.
  *
- * Blends advanced numerical members (MET Norway / ECMWF global model and the
- * NOAA NWS gridpoint NBM guidance over the US) into a single hyperlocal
- * forecast trace. Daily values are derived from the available model hours.
+ * Blends downloaded ECMWF IFS/AIFS and NOAA GFS forecast hours. MinuteCast
+ * adds rapid-refresh NOAA and ECCC convection-allowing precipitation guidance.
  */
 
 import {
