@@ -166,8 +166,17 @@ export async function fetchWeather(
   timezone?: string,
 ) {
   const { getEnsembleWeather } = await import("./weather.functions");
+  let accessToken: string | undefined;
+  if (typeof window !== "undefined") {
+    try {
+      const { getPremiumAuthClient } = await import("./premium-auth");
+      accessToken = (await getPremiumAuthClient().auth.getSession()).data.session?.access_token;
+    } catch {
+      // Weather remains available without Premium sign-in being configured.
+    }
+  }
   const d = await getEnsembleWeather({
-    data: { lat, lon, days: Math.max(1, Math.min(16, forecastDays)), timezone },
+    data: { lat, lon, days: Math.max(1, Math.min(16, forecastDays)), timezone, accessToken },
   });
 
   return {

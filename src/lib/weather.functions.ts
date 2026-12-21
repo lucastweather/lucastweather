@@ -1,16 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
 
 export const getEnsembleWeather = createServerFn({ method: "GET" })
-  .inputValidator((input: { lat: number; lon: number; days?: number; timezone?: string }) => input)
+  .validator((input: { lat: number; lon: number; days?: number; timezone?: string; accessToken?: string }) => input)
   .handler(async ({ data }) => {
     const { buildEnsembleForecast } = await import("./models/ensemble.server");
-    const { getCookie } = await import("@tanstack/react-start/server");
-    const { getPremiumStatus, premiumCookieName } = await import("./premium.server");
-    const customerId = getCookie(premiumCookieName());
+    const { getPremiumStatus } = await import("./premium.server");
     let isPremium = false;
-    if (customerId && process.env.STRIPE_SECRET_KEY) {
+    if (data.accessToken && process.env.STRIPE_SECRET_KEY) {
       try {
-        isPremium = (await getPremiumStatus(customerId)).premium;
+        isPremium = (await getPremiumStatus(data.accessToken)).premium;
       } catch (error) {
         console.error("Premium status check failed; serving the free forecast horizon.", error);
       }
