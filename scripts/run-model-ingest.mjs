@@ -107,7 +107,7 @@ try {
   }
 
   for (const request of batch) {
-    if (completed.has(request.key)) await del(request.blobUrl);
+    if (completed.has(request.key) && request.blobUrl) await del(request.blobUrl);
   }
   console.log(`Published ${completed.size} multi-model forecasts.`);
 } finally {
