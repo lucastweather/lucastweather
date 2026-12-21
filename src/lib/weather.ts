@@ -57,7 +57,8 @@ export type HourlyPoint = {
 
 export type MinutelyPoint = { time: string; precip: number; precipProb: number };
 
-const GEO = "https://photon.komoot.io/api/";
+import { reverseLookupCity, searchCities } from "./geocoding.functions";
+
 export const RAIN_WEATHER_CODES = [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99];
 
 export function isRainWeatherCode(code: number): boolean {
@@ -106,57 +107,15 @@ export function syncCurrentWeather(
 }
 
 export async function geocode(query: string): Promise<GeoResult[]> {
-  const params = new URLSearchParams({ q: query, limit: "8", lang: "en" });
-  const res = await fetch(`${GEO}?${params}`, { signal: AbortSignal.timeout(8_000) });
-  if (!res.ok) throw new Error(`City search failed (${res.status}).`);
-  const data = (await res.json()) as { features?: PhotonFeature[] };
-  return (data.features ?? []).flatMap((feature, index) => {
-    const [longitude, latitude] = feature.geometry?.coordinates ?? [];
-    const place = feature.properties;
-    if (!place?.name || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
-    return [{
-      id: place.osm_id ?? index,
-      name: place.name,
-      country: place.country ?? "",
-      country_code: (place.countrycode ?? "").toUpperCase(),
-      admin1: place.state,
-      latitude,
-      longitude,
-      timezone: "auto",
-    }];
-  });
+  return searchCities({ data: { query } });
 }
 
-type PhotonFeature = {
-  properties?: {
-    name?: string;
-    country?: string;
-    countrycode?: string;
-    state?: string;
-    osm_id?: number;
-  };
-  geometry?: { coordinates?: [number, number] };
-};
-
 export async function reverseGeocode(latitude: number, longitude: number): Promise<GeoResult | null> {
-  const params = new URLSearchParams({ lat: String(latitude), lon: String(longitude), lang: "en" });
-  const res = await fetch(`https://photon.komoot.io/reverse?${params}`, {
-    signal: AbortSignal.timeout(8_000),
-  });
-  if (!res.ok) return null;
-  const data = (await res.json()) as { features?: PhotonFeature[] };
-  const place = data.features?.[0]?.properties;
-  if (!place?.name) return null;
-  return {
-    id: place.osm_id ?? Math.floor(Math.random() * 1e9),
-    name: place.name,
-    country: place.country ?? "",
-    country_code: (place.countrycode ?? "").toUpperCase(),
-    admin1: place.state,
-    latitude,
-    longitude,
-    timezone: "auto",
-  };
+  try {
+    return await reverseLookupCity({ data: { latitude, longitude } });
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchWeather(
