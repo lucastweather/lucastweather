@@ -348,7 +348,7 @@ function WeatherPage() {
       <section className="panel p-6">
         <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
           <h2 className="text-lg font-semibold">
-            {data?.isPremium ? "16-Day Forecast" : "7-Day Forecast"}
+            {data?.isPremium ? "16-Day Forecast" : "10-Day Forecast"}
           </h2>
           {data?.isPremium && data.daily.length < 16 ? (
             <span className="text-[10px] text-warning">
@@ -357,14 +357,14 @@ function WeatherPage() {
           ) : null}
         </div>
         <ul className="divide-y divide-border">
-          {(data?.daily ?? []).slice(0, data?.isPremium ? 16 : 7).map((d, i) => (
+          {(data?.daily ?? []).slice(0, data?.isPremium ? 16 : 10).map((d, i) => (
             <ForecastRow key={d.date} day={d} index={i} hourly={syncedHourly} />
           ))}
           {!data && <li className="text-sm text-muted-foreground py-2">Loading forecast…</li>}
         </ul>
         {data && !data.isPremium && (
           <div className="mt-4 rounded-xl border border-primary/20 bg-primary/5 p-4 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-muted-foreground">Unlock days 8–16 and MinuteCast through four hours with Premium.</p>
+            <p className="text-sm text-muted-foreground">Unlock days 11–16 and MinuteCast through four hours with Premium.</p>
             <Link to="/premium" className="rounded-lg bg-primary text-primary-foreground px-4 py-2 text-xs font-semibold inline-flex items-center gap-2"><Crown className="size-3.5" /> Explore Premium</Link>
           </div>
         )}
@@ -545,14 +545,8 @@ function MinuteCastChart({ minutely, premium }: { minutely: MinutelyPoint[]; pre
   const chartHeight = 100;
   const chartBottom = 92;
   const chartTop = 8;
-  const points = bars.map((point, index) => ({
-    x: (index / Math.max(1, bars.length - 1)) * chartWidth,
-    y: chartBottom - (Math.max(0, point.precip) / max) * (chartBottom - chartTop),
-  }));
-  const curvePath = minuteCastCurvePath(points);
-  const areaPath = points.length > 0
-    ? `${curvePath} L ${points[points.length - 1]!.x} ${chartBottom} L ${points[0]!.x} ${chartBottom} Z`
-    : "";
+  const barSlot = chartWidth / Math.max(1, bars.length);
+  const barWidth = Math.max(1, barSlot * 0.72);
   const intensity = (precip: number) =>
     precip > 0.05
       ? "Heavy"
@@ -575,31 +569,31 @@ function MinuteCastChart({ minutely, premium }: { minutely: MinutelyPoint[]; pre
         }}
         onPointerLeave={() => setHoverIdx(null)}
         role="img"
-        aria-label={`Smoothed precipitation intensity over the next ${premium ? "four hours" : "60 minutes"}`}
+        aria-label={`Minute-by-minute precipitation bars over the next ${premium ? "four hours" : "60 minutes"}`}
       >
         <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} preserveAspectRatio="none" className="w-full h-full overflow-visible">
-          <defs>
-            <linearGradient id="minuteCastLine" x1="0" y1="1" x2="0" y2="0">
-              <stop offset="0%" stopColor="#7048f5" />
-              <stop offset="72%" stopColor="#7048f5" />
-              <stop offset="100%" stopColor="#f59e0b" />
-            </linearGradient>
-            <linearGradient id="minuteCastFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#7048f5" stopOpacity="0.24" />
-              <stop offset="100%" stopColor="#7048f5" stopOpacity="0.02" />
-            </linearGradient>
-          </defs>
           {(premium ? [0, 60, 120, 180, 240] : [0, 10, 20, 30, 40, 50, 60]).map((minute) => {
             const x = (minute / horizon) * chartWidth;
             return <line key={minute} x1={x} x2={x} y1={chartTop} y2={chartBottom} stroke="currentColor" strokeOpacity="0.08" strokeDasharray="3 7" />;
           })}
-          <path d={areaPath} fill="url(#minuteCastFill)" />
-          <path d={curvePath} fill="none" stroke="url(#minuteCastLine)" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-          {hoverIdx !== null && points[hoverIdx] && (
-            <>
-              <line x1={points[hoverIdx]!.x} x2={points[hoverIdx]!.x} y1={chartTop} y2={chartBottom} stroke="currentColor" strokeOpacity="0.35" strokeDasharray="3 4" />
-              <circle cx={points[hoverIdx]!.x} cy={points[hoverIdx]!.y} r="5" fill="#7048f5" stroke="white" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-            </>
+          {bars.map((bar, index) => {
+            const height = Math.max(1, (Math.max(0, bar.precip) / max) * (chartBottom - chartTop));
+            const fill = bar.precip > 0.05 ? "#f59e0b" : bar.precip > 0.02 ? "#7048f5" : "#8b7cf6";
+            return (
+              <rect
+                key={`${bar.time}-${index}`}
+                x={index * barSlot + (barSlot - barWidth) / 2}
+                y={chartBottom - height}
+                width={barWidth}
+                height={height}
+                rx={Math.min(2, barWidth / 2)}
+                fill={fill}
+                fillOpacity={bar.precip > 0 ? 0.9 : 0.12}
+              />
+            );
+          })}
+          {hoverIdx !== null && bars[hoverIdx] && (
+            <line x1={(hoverIdx + 0.5) * barSlot} x2={(hoverIdx + 0.5) * barSlot} y1={chartTop} y2={chartBottom} stroke="currentColor" strokeOpacity="0.35" strokeDasharray="3 4" />
           )}
         </svg>
         {hover && hoverIdx !== null && (
@@ -643,26 +637,6 @@ function smoothMinuteCastBars(bars: MinutelyPoint[]): MinutelyPoint[] {
     }
     return { ...bar, precip: weightTotal > 0 ? total / weightTotal : bar.precip };
   });
-}
-
-function minuteCastCurvePath(points: Array<{ x: number; y: number }>): string {
-  if (points.length === 0) return "";
-  if (points.length === 1) return `M ${points[0]!.x} ${points[0]!.y}`;
-
-  let path = `M ${points[0]!.x} ${points[0]!.y}`;
-  for (let i = 0; i < points.length - 1; i++) {
-    const previous = points[Math.max(0, i - 1)]!;
-    const start = points[i]!;
-    const end = points[i + 1]!;
-    const next = points[Math.min(points.length - 1, i + 2)]!;
-    const minY = Math.min(start.y, end.y);
-    const maxY = Math.max(start.y, end.y);
-    const control1Y = Math.max(minY, Math.min(maxY, start.y + (end.y - previous.y) / 6));
-    const control2Y = Math.max(minY, Math.min(maxY, end.y - (next.y - start.y) / 6));
-    const deltaX = end.x - start.x;
-    path += ` C ${start.x + deltaX / 3} ${control1Y}, ${end.x - deltaX / 3} ${control2Y}, ${end.x} ${end.y}`;
-  }
-  return path;
 }
 
 function Metric({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {

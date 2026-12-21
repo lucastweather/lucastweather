@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { buildDailyForecastFromHourly, precipToRainCode } from './ensemble.server.ts';
 
 describe('buildDailyForecastFromHourly', () => {
-  it('derives daily forecast rows from the hourly trace and respects the 7/16 day plan horizon', () => {
+  it('derives daily forecast rows from the hourly trace and respects the 10/16 day plan horizon', () => {
     const base = new Date('2026-01-01T00:00:00Z').getTime();
     const hourly = Array.from({ length: 20 * 24 }, (_, index) => {
       const timeMs = base + index * 60 * 60 * 1000;
@@ -26,8 +26,8 @@ describe('buildDailyForecastFromHourly', () => {
       };
     });
 
-    const free = buildDailyForecastFromHourly(hourly, 7);
-    assert.equal(free.length, 7);
+    const free = buildDailyForecastFromHourly(hourly, 10);
+    assert.equal(free.length, 10);
     assert.equal(free[0].date, '2026-01-01');
     assert.equal(free[0].tMax, 62);
     assert.equal(free[0].tMin, 50);

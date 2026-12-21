@@ -16,6 +16,45 @@ function supabaseAuthClient() {
   });
 }
 
+export async function authenticatePremiumAccount(
+  input: { mode: "signin" | "signup"; email: string; password: string },
+  origin: string,
+) {
+  const email = input.email.trim();
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new Error("Enter a valid email address.");
+  }
+  if (input.password.length < 8 || input.password.length > 256) {
+    throw new Error("Password must be between 8 and 256 characters.");
+  }
+
+  try {
+    const auth = supabaseAuthClient().auth;
+    const result = input.mode === "signin"
+      ? await auth.signInWithPassword({ email, password: input.password })
+      : await auth.signUp({
+          email,
+          password: input.password,
+          options: { emailRedirectTo: `${origin}/` },
+        });
+    if (result.error) throw new Error(result.error.message);
+    return {
+      session: result.data.session
+        ? {
+            accessToken: result.data.session.access_token,
+            refreshToken: result.data.session.refresh_token,
+          }
+        : null,
+    };
+  } catch (cause) {
+    if (cause instanceof TypeError && /fetch|network/i.test(cause.message)) {
+      console.error("Premium account service is unreachable.");
+      throw new Error("The account service could not be reached. Please try again.");
+    }
+    throw cause;
+  }
+}
+
 async function authenticatedUser(accessToken: string): Promise<User> {
   if (typeof accessToken !== "string" || accessToken.length < 20 || accessToken.length > 4096) {
     throw new Error("Please sign in to your Premium account.");

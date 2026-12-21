@@ -16,7 +16,7 @@ export const getEnsembleWeather = createServerFn({ method: "GET" })
     const forecast = await buildEnsembleForecast(
       data.lat,
       data.lon,
-      Math.min(data.days ?? 16, isPremium ? 16 : 7),
+      Math.min(data.days ?? 16, isPremium ? 16 : 10),
       data.timezone,
       isPremium ? 240 : 60,
     );

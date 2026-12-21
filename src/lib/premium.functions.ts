@@ -1,5 +1,13 @@
 import { createServerFn } from "@tanstack/react-start";
 
+export const authenticatePremiumAccount = createServerFn({ method: "POST" })
+  .validator((input: { mode: "signin" | "signup"; email: string; password: string }) => input)
+  .handler(async ({ data }) => {
+    const { getRequest } = await import("@tanstack/react-start/server");
+    const { authenticatePremiumAccount } = await import("./premium.server");
+    return authenticatePremiumAccount(data, new URL(getRequest().url).origin);
+  });
+
 export const createPremiumCheckout = createServerFn({ method: "POST" })
   .validator((input: { accessToken: string }) => input)
   .handler(async ({ data }) => {

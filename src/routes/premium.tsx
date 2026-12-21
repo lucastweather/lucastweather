@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Check, Crown, Loader2, Settings, Sparkles } from "lucide-react";
 import type { Session } from "@supabase/supabase-js";
 import PageShell from "@/components/PageShell";
-import { activatePremium, checkPremium, createPremiumCheckout, createPremiumPortal } from "@/lib/premium.functions";
+import { activatePremium, authenticatePremiumAccount, checkPremium, createPremiumCheckout, createPremiumPortal } from "@/lib/premium.functions";
 import { getPremiumAuthClient } from "@/lib/premium-auth";
 
 export const Route = createFileRoute("/premium")({
@@ -116,23 +116,27 @@ function PremiumPage() {
     setError(null);
     setAuthMessage(null);
     try {
-      const client = getPremiumAuthClient();
-      const result = authMode === "signin"
-        ? await client.auth.signInWithPassword({ email: email.trim(), password })
-        : await client.auth.signUp({
-            email: email.trim(),
-            password,
-            options: { emailRedirectTo: `${window.location.origin}/` },
-          });
-      if (result.error) throw result.error;
-      if (result.data.session) {
-        setSession(result.data.session);
+      const result = await authenticatePremiumAccount({ data: {
+        mode: authMode,
+        email: email.trim(),
+        password,
+      } });
+      if (result.session) {
+        const { data, error: sessionError } = await getPremiumAuthClient().auth.setSession({
+          access_token: result.session.accessToken,
+          refresh_token: result.session.refreshToken,
+        });
+        if (sessionError) throw sessionError;
+        setSession(data.session);
         setAuthMessage("Signed in to your Premium account.");
       } else {
         setAuthMessage("Check your email to confirm your account, then return here to sign in.");
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not sign in.");
+      const message = cause instanceof Error ? cause.message : "Could not sign in.";
+      setError(/failed to fetch|networkerror|fetch failed/i.test(message)
+        ? "Could not reach the account service. Please try again in a moment."
+        : message);
     } finally {
       setBusy(false);
     }
@@ -187,7 +191,7 @@ function PremiumPage() {
         </p>
         <div className="mt-6 text-4xl font-semibold">$3<span className="text-base font-normal text-muted-foreground"> / month</span></div>
         <ul className="mt-6 space-y-3 text-sm text-left max-w-sm mx-auto">
-          <li className="flex gap-2"><Check className="size-4 text-success shrink-0" /> 16-day forecast (7 days free)</li>
+          <li className="flex gap-2"><Check className="size-4 text-success shrink-0" /> 16-day forecast (10 days free)</li>
           <li className="flex gap-2"><Check className="size-4 text-success shrink-0" /> MinuteCast up to four hours (60 minutes free)</li>
           <li className="flex gap-2"><Check className="size-4 text-success shrink-0" /> Cancel any time through Stripe billing settings</li>
         </ul>
