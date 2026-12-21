@@ -108,7 +108,7 @@ export function syncCurrentWeather(
 export async function geocode(query: string): Promise<GeoResult[]> {
   const params = new URLSearchParams({ q: query, limit: "8", lang: "en" });
   const res = await fetch(`${GEO}?${params}`, { signal: AbortSignal.timeout(8_000) });
-  if (!res.ok) return [];
+  if (!res.ok) throw new Error(`City search failed (${res.status}).`);
   const data = (await res.json()) as { features?: PhotonFeature[] };
   return (data.features ?? []).flatMap((feature, index) => {
     const [longitude, latitude] = feature.geometry?.coordinates ?? [];
@@ -176,6 +176,7 @@ export async function fetchWeather(
     hourly: d.hourly as HourlyPoint[],
     minutely: d.minutely as MinutelyPoint[],
     utcOffsetSeconds: d.utcOffsetSeconds,
+    isPremium: d.isPremium,
   };
 }
 

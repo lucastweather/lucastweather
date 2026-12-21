@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
-import { Cloud, Map, ShieldAlert, Heart, Moon, Sun } from "lucide-react";
+import { Cloud, Map, ShieldAlert, Heart, Moon, Sun, Crown } from "lucide-react";
 import CitySearch from "./CitySearch";
 import { useCity } from "@/lib/city-store";
 import { updatePreferences, usePreferences } from "@/lib/preferences";
@@ -9,6 +9,7 @@ const tabs = [
   { to: "/", label: "Weather", icon: Cloud },
   { to: "/radar", label: "Radar & Maps", icon: Map },
   { to: "/alerts", label: "Alerts", icon: ShieldAlert },
+  { to: "/premium", label: "Premium", icon: Crown },
   { to: "/", hash: "donate", label: "Donate", icon: Heart },
 ] as const;
 

@@ -35,6 +35,7 @@ export default function CitySearch({ currentCity }: { currentCity: GeoResult }) 
   const [q, setQ] = useState("");
   const [results, setResults] = useState<GeoResult[]>([]);
   const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [searchError, setSearchError] = useState(false);
   const [recent, setRecent] = useState<GeoResult[]>([]);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -78,27 +79,41 @@ export default function CitySearch({ currentCity }: { currentCity: GeoResult }) 
 
   useEffect(() => {
     const query = q.trim();
-    if (!query) {
+    if (query.length < 2) {
       setResults([]);
       setSuggestions([]);
+      setSearchError(false);
+      setLoading(false);
       return;
     }
     setLoading(true);
-    const t = setTimeout(async () => {
-      // Fetch full results AND lightweight name-only suggestions in parallel.
-      const [r, s] = await Promise.all([
-        geocode(query),
-        geocode(query.slice(0, Math.max(2, query.length))),
-      ]);
-      setResults(r);
-      // Build unique name suggestions from the second pass
-      const names = Array.from(
-        new Set(s.map((x) => x.name).filter((n) => n.toLowerCase().startsWith(query.toLowerCase()))),
-      ).slice(0, 5);
-      setSuggestions(names);
-      setLoading(false);
+    setResults([]);
+    setSuggestions([]);
+    setSearchError(false);
+    let cancelled = false;
+    const t = window.setTimeout(async () => {
+      try {
+        const matches = await geocode(query);
+        if (cancelled) return;
+        setResults(matches);
+        setSuggestions(Array.from(new Set(
+          matches
+            .map((match) => match.name)
+            .filter((name) => name.toLocaleLowerCase().startsWith(query.toLocaleLowerCase())),
+        )).slice(0, 5));
+      } catch {
+        if (cancelled) return;
+        setResults([]);
+        setSuggestions([]);
+        setSearchError(true);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
     }, 200);
-    return () => clearTimeout(t);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
   }, [q]);
 
   useEffect(() => {
@@ -195,8 +210,10 @@ export default function CitySearch({ currentCity }: { currentCity: GeoResult }) 
               </div>
             )}
 
-            {!loading && q.trim() && results.length === 0 && (
-              <div className="px-3 py-2 text-sm text-muted-foreground">No matches</div>
+            {!loading && q.trim().length >= 2 && results.length === 0 && (
+              <div className="px-3 py-2 text-sm text-muted-foreground">
+                {searchError ? "City search is temporarily unavailable. Try again." : "No matches"}
+              </div>
             )}
             {results.map((r) => (
               <button

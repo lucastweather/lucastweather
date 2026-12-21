@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import {
   Wind,
@@ -14,6 +14,7 @@ import {
   CloudRain,
   Globe2,
   MapPin,
+  Crown,
 } from "lucide-react";
 import PageShell from "@/components/PageShell";
 import WeatherCameras from "@/components/WeatherCameras";
@@ -73,6 +74,7 @@ function WeatherPage() {
     hourly: HourlyPoint[];
     minutely: MinutelyPoint[];
     utcOffsetSeconds: number;
+    isPremium: boolean;
   } | null>(null);
   const [quakes, setQuakes] = useState<Earthquake[]>([]);
   const [magFilter, setMagFilter] = useState<number>(3);
@@ -346,20 +348,26 @@ function WeatherPage() {
       <section className="panel p-6">
         <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
           <h2 className="text-lg font-semibold">
-            16-Day Forecast
+            {data?.isPremium ? "16-Day Forecast" : "7-Day Forecast"}
           </h2>
-          {data && data.daily.length < 16 ? (
+          {data?.isPremium && data.daily.length < 16 ? (
             <span className="text-[10px] text-warning">
               {data.daily.length} of 16 forecast days available right now
             </span>
           ) : null}
         </div>
         <ul className="divide-y divide-border">
-          {(data?.daily ?? []).slice(0, 16).map((d, i) => (
+          {(data?.daily ?? []).slice(0, data?.isPremium ? 16 : 7).map((d, i) => (
             <ForecastRow key={d.date} day={d} index={i} hourly={syncedHourly} />
           ))}
           {!data && <li className="text-sm text-muted-foreground py-2">Loading forecast…</li>}
         </ul>
+        {data && !data.isPremium && (
+          <div className="mt-4 rounded-xl border border-primary/20 bg-primary/5 p-4 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-muted-foreground">Unlock days 8–16 and MinuteCast through four hours with Premium.</p>
+            <Link to="/premium" className="rounded-lg bg-primary text-primary-foreground px-4 py-2 text-xs font-semibold inline-flex items-center gap-2"><Crown className="size-3.5" /> Explore Premium</Link>
+          </div>
+        )}
       </section>
 
       {/* Live radar (synced with MinuteCast below) */}
@@ -368,7 +376,7 @@ function WeatherPage() {
           <span className="icon-tile"><Radar className="size-4" /></span>
           Live Radar
           <span className="chip px-2 py-0.5 text-[10px] text-primary border-primary/40">
-            Past 2h radar ? 60-min MinuteCast extrapolation
+            Past 2h radar · 60-min radar extrapolation
           </span>
         </h2>
         <RadarMap
@@ -388,7 +396,7 @@ function WeatherPage() {
           <span className="icon-tile"><CloudRain className="size-4" /></span>
           MinuteCast
           <span className="chip px-2 py-0.5 text-[10px] text-primary border-primary/40">
-            {radarProjection.length >= 60 ? "Radar extrapolation ? 60 min" : "Forecast ? 60 min"}
+            {data?.isPremium ? "MinuteCast · up to 4 hours" : "MinuteCast · 60 minutes"}
           </span>
           {radarProjection.length > 0 && (
             <span className="chip px-2 py-0.5 text-[10px] text-warning border-warning/40">
@@ -401,17 +409,25 @@ function WeatherPage() {
             if (!data) return "Loading minute-by-minute precipitation…";
             const next = syncedMinutely(data.minutely, radarRain, currentWeather ?? undefined, radarProjection);
             if (next.length === 0) return "Minute-by-minute data unavailable for this region.";
-            return describeMinuteCast(next, radarRain, currentWeather ?? undefined);
+            return describeMinuteCast(next, radarRain, currentWeather ?? undefined, data.isPremium ? 240 : 60);
           })()}
         </p>
-        <MinuteCastChart
-          minutely={syncedMinutely(data?.minutely ?? [], radarRain, currentWeather ?? undefined, radarProjection)}
-        />
+        {data ? (
+          <MinuteCastChart
+            minutely={syncedMinutely(data.minutely, radarRain, currentWeather ?? undefined, radarProjection)}
+            premium={data.isPremium}
+          />
+        ) : (
+          <div className="h-24 rounded-lg border border-border bg-surface-2/40 grid place-items-center px-4 text-sm text-muted-foreground" role="status">
+            {loading ? "Loading MinuteCast forecast…" : "MinuteCast is unavailable until forecast data loads."}
+          </div>
+        )}
         <p className="mt-2 text-[11px] text-muted-foreground">
-          {radarProjection.length >= 60
-            ? "Radar projection is combined with available high-resolution short-range model precipitation guidance."
-            : "Showing available short-range model precipitation guidance; radar projection is temporarily unavailable."}
+          {data?.isPremium
+            ? "The first hour combines radar extrapolation with short-range model guidance; later hours use model precipitation forecasts."
+            : "The first hour combines radar extrapolation with short-range model precipitation guidance."}
         </p>
+        {data && !data.isPremium && <Link to="/premium" className="mt-3 inline-flex items-center gap-2 text-xs font-semibold text-primary hover:underline"><Crown className="size-3.5" /> Unlock up to four hours with Premium</Link>}
         <div className="mt-3 flex gap-3 text-xs text-muted-foreground">
           <span className="flex items-center gap-1">
             <span className="size-2 rounded-sm bg-primary/30" />
@@ -510,13 +526,14 @@ function WeatherPage() {
   );
 }
 
-function MinuteCastChart({ minutely }: { minutely: MinutelyPoint[] }) {
+function MinuteCastChart({ minutely, premium }: { minutely: MinutelyPoint[]; premium: boolean }) {
   const { units } = usePreferences();
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const horizon = premium ? 240 : 60;
   const source =
     minutely.length > 0
       ? minutely
-      : Array.from({ length: 60 }).map((_, i) => ({
+      : Array.from({ length: horizon }).map((_, i) => ({
           time: new Date(Date.now() + i * 60_000).toISOString(),
           precip: 0,
           precipProb: 0,
@@ -558,7 +575,7 @@ function MinuteCastChart({ minutely }: { minutely: MinutelyPoint[] }) {
         }}
         onPointerLeave={() => setHoverIdx(null)}
         role="img"
-        aria-label="Smoothed precipitation intensity over the next 60 minutes"
+        aria-label={`Smoothed precipitation intensity over the next ${premium ? "four hours" : "60 minutes"}`}
       >
         <svg viewBox={`0 0 ${chartWidth} ${chartHeight}`} preserveAspectRatio="none" className="w-full h-full overflow-visible">
           <defs>
@@ -572,8 +589,8 @@ function MinuteCastChart({ minutely }: { minutely: MinutelyPoint[] }) {
               <stop offset="100%" stopColor="#7048f5" stopOpacity="0.02" />
             </linearGradient>
           </defs>
-          {[0, 10, 20, 30, 40, 50, 60].map((minute) => {
-            const x = (minute / 60) * chartWidth;
+          {(premium ? [0, 60, 120, 180, 240] : [0, 10, 20, 30, 40, 50, 60]).map((minute) => {
+            const x = (minute / horizon) * chartWidth;
             return <line key={minute} x1={x} x2={x} y1={chartTop} y2={chartBottom} stroke="currentColor" strokeOpacity="0.08" strokeDasharray="3 7" />;
           })}
           <path d={areaPath} fill="url(#minuteCastFill)" />
@@ -594,7 +611,7 @@ function MinuteCastChart({ minutely }: { minutely: MinutelyPoint[] }) {
             }}
           >
             <div className="font-semibold text-foreground">
-              {hoverIdx === 0 ? "Now" : `+${hoverIdx} min`}
+              {hoverIdx === 0 ? "Now" : premium && hoverIdx % 60 === 0 ? `+${hoverIdx / 60} hr` : `+${hoverIdx} min`}
             </div>
             <div className="text-muted-foreground">
               {formatPrecipitation(hover.precip, units, 3)} · {intensity(hover.precip)}
@@ -603,8 +620,8 @@ function MinuteCastChart({ minutely }: { minutely: MinutelyPoint[] }) {
         )}
       </div>
       <div className="mt-2 flex justify-between text-[10px] font-mono text-muted-foreground">
-        {[0, 10, 20, 30, 40, 50, 60].map((m) => (
-          <span key={m}>{m === 0 ? "Now" : `+${m}m`}</span>
+        {(premium ? [0, 60, 120, 180, 240] : [0, 10, 20, 30, 40, 50, 60]).map((m) => (
+          <span key={m}>{m === 0 ? "Now" : premium ? `+${m / 60}h` : `+${m}m`}</span>
         ))}
       </div>
     </>
@@ -881,13 +898,14 @@ function syncedMinutely(
   radarProjection: number[] = [],
 ): MinutelyPoint[] {
   if (radarProjection.length >= 60) {
-    return radarProjection.slice(0, 60).map((precip, i) => ({
+    const firstHour = radarProjection.slice(0, 60).map((precip, i) => ({
       time: base[i]?.time ?? new Date(Date.now() + i * 60_000).toISOString(),
       // Keep model rain in the trace when extrapolated radar echoes are
       // absent or weaker than the CAM signal.
       precip: Math.max(precip, base[i]?.precip ?? 0),
       precipProb: Math.max(precip > 0 ? 80 : 0, base[i]?.precipProb ?? 0),
     }));
+    return [...firstHour, ...base.slice(60)];
   }
   const currentHasRain = current ? isRainWeatherCode(current.weatherCode) : false;
   const boosted = base.map((m) => ({
@@ -932,7 +950,7 @@ function syncedMinutely(
   return boosted.map((m, i) => ({
     ...m,
     // Keep the bumped "Now" value if it's already higher than the baseline curve.
-    precip: Math.max(m.precip, baseline * (1 - Math.min(1, i / 60) * 0.5)),
+    precip: Math.max(m.precip, baseline * (1 - Math.min(1, i / Math.max(60, base.length)) * 0.5)),
     precipProb: Math.max(m.precipProb, 70),
   }));
 }
@@ -947,6 +965,7 @@ function describeMinuteCast(
   minutely: MinutelyPoint[],
   radar: { intensity: number; hasRain: boolean; checked?: boolean },
   current?: CurrentWeather,
+  horizonMinutes = 60,
 ): string {
   const THRESHOLD = 0.001;
   const wet = minutely.map((m) => m.precip > THRESHOLD);
@@ -954,7 +973,9 @@ function describeMinuteCast(
   const currentHasRain = current ? isRainWeatherCode(current.weatherCode) : false;
 
   if (!anyWet && !radar.hasRain && !currentHasRain) {
-    return "No precipitation expected in the next 60 minutes.";
+    return horizonMinutes > 60
+      ? "No precipitation expected in the next four hours."
+      : "No precipitation expected in the next 60 minutes.";
   }
 
   // Find first dry-stretch end (when current rain stops) and first wet-stretch start.

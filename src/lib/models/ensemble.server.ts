@@ -186,6 +186,7 @@ function blend(members: ModelHour[][]): ModelHour[] {
 function buildMinutelyFromRapidModels(
   points: RapidPrecipPoint[] | undefined,
   nowMs: number,
+  fallback: EnsembleResult["minutely"],
 ): EnsembleResult["minutely"] | null {
   if (!points?.length) return null;
   if (!points.some((point) => point.timeMs > nowMs && point.timeMs <= nowMs + 60 * 60 * 1000)) {
@@ -199,7 +200,7 @@ function buildMinutelyFromRapidModels(
   }
   for (const list of byModel.values()) list.sort((a, b) => a.timeMs - b.timeMs);
 
-  return Array.from({ length: 60 }, (_, minute) => {
+  return Array.from({ length: fallback.length }, (_, minute) => {
     const timeMs = nowMs + minute * 60_000;
     const samples = Array.from(byModel.values())
       .map((list) => list.find((point) => point.timeMs > timeMs && point.timeMs <= timeMs + 2 * 60 * 60 * 1000))
@@ -209,8 +210,10 @@ function buildMinutelyFromRapidModels(
       : 0;
     return {
       time: new Date(timeMs).toISOString(),
-      precip,
-      precipProb: precip > 0.0001 ? 70 : 5,
+      precip: samples.length > 0 ? precip : fallback[minute]!.precip,
+      precipProb: samples.length > 0
+        ? precip > 0.0001 ? 70 : 5
+        : fallback[minute]!.precipProb,
     };
   });
 }
@@ -285,6 +288,7 @@ export async function buildEnsembleForecast(
   lon: number,
   forecastDays = 16,
   timezone?: string,
+  minuteCastMinutes = 60,
 ): Promise<EnsembleResult> {
   const downloaded = await getDownloadedModelHours(lat, lon);
   if (!downloaded) await enqueueModelDownload(lat, lon);
@@ -369,22 +373,24 @@ export async function buildEnsembleForecast(
 
   // ---- minute-level nowcast, downscaled from the ensemble hourly trace ----
   const fallbackMinutely: Array<{ time: string; precip: number; precipProb: number }> = [];
-  const upcoming = merged.filter((h) => h.timeMs >= nowMs - 3600000).slice(0, 3);
-  if (upcoming.length >= 2) {
-    for (let m = 0; m < 60; m++) {
+  const minuteCount = Math.max(60, Math.min(240, minuteCastMinutes));
+  const upcoming = merged.filter((h) => h.timeMs >= nowMs - 3600000).slice(0, 6);
+  if (upcoming.length === 0) upcoming.push(cur);
+  if (upcoming.length > 0) {
+    for (let m = 0; m < minuteCount; m++) {
       const tMs = nowMs + m * 60000;
       const i1 = upcoming.findIndex((h) => h.timeMs > tMs);
       const hi = i1 === -1 ? upcoming.length - 1 : i1;
-      const lo = Math.max(0, hi - 1);
-      const span = upcoming[hi].timeMs - upcoming[lo].timeMs || 1;
-      const f = Math.max(0, Math.min(1, (tMs - upcoming[lo].timeMs) / span));
-      const precip = ((upcoming[lo].precip / 60) * (1 - f) + (upcoming[hi].precip / 60) * f);
-      const prob = upcoming[lo].precipProb * (1 - f) + upcoming[hi].precipProb * f;
+      const lo = upcoming.length === 1 ? hi : Math.max(0, hi - 1);
+      const span = upcoming[hi]!.timeMs - upcoming[lo]!.timeMs || 1;
+      const f = upcoming.length === 1 ? 0 : Math.max(0, Math.min(1, (tMs - upcoming[lo]!.timeMs) / span));
+      const precip = ((upcoming[lo]!.precip / 60) * (1 - f) + (upcoming[hi]!.precip / 60) * f);
+      const prob = upcoming[lo]!.precipProb * (1 - f) + upcoming[hi]!.precipProb * f;
       fallbackMinutely.push({ time: new Date(tMs).toISOString(), precip, precipProb: prob });
     }
   }
 
-  const minutely = buildMinutelyFromRapidModels(downloaded?.rapidPrecip, nowMs) ?? fallbackMinutely;
+  const minutely = buildMinutelyFromRapidModels(downloaded?.rapidPrecip, nowMs, fallbackMinutely) ?? fallbackMinutely;
 
   return { current, daily, hourly, minutely, utcOffsetSeconds: offsetSeconds };
 }
