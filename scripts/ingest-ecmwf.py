@@ -117,7 +117,14 @@ def read_nearest_fields(path: Path, sites: list[dict]) -> dict[str, dict[int, di
                         nearest = codes_grib_find_nearest(handle, site["lat"], site["lon"])[0]
                         grid_indices[key] = int(nearest["index"])
                     value = codes_get_double_element(handle, "values", grid_indices[key])
-                    output[key].setdefault(step, {})[short_name] = float(value)
+                    row = output[key].setdefault(step, {})
+                    row[short_name] = float(value)
+                    if short_name == "tp":
+                        units = str(codes_get(handle, "units")).lower()
+                        # ECMWF migrated GRIB2 precipitation from metres to the
+                        # WMO unit kg m-2. One kg m-2 is one mm of water; the
+                        # legacy ECMWF unit m needs the 1000x larger scale.
+                        row["tpScale"] = 1 / 25.4 if "kg" in units or "mm" in units else 39.3700787
             finally:
                 codes_release(handle)
     return output
@@ -501,7 +508,7 @@ def to_hours(
             precip_amount = max(0.0, total_m - previous_total) if total_m >= previous_total else total_m
         else:
             precip_amount = total_m - previous_total
-        precip_in = max(0.0, precip_amount) * precip_scale
+        precip_in = max(0.0, precip_amount) * fields.get("tpScale", precip_scale)
         previous_total = max(previous_total, total_m)
         cloud_raw = fields.get("tcc", 0.4)
         cloud = max(0.0, min(100.0, cloud_raw if cloud_is_percent else cloud_raw * 100))
@@ -657,7 +664,7 @@ def main() -> None:
             continue
         hours = interpolate_hourly(hours)
         (output_dir / f"{site['key']}.json").write_text(
-            json.dumps({"generatedAt": generated_at, "hours": hours}, separators=(",", ":")),
+            json.dumps({"generatedAt": generated_at, "precipUnitVersion": 2, "hours": hours}, separators=(",", ":")),
             encoding="utf-8",
         )
 

@@ -40,9 +40,21 @@ const defaultCoordinates = { lat: 40.71, lon: -74.01 };
 const defaultKey = Buffer.from(`${defaultCoordinates.lat.toFixed(2)},${defaultCoordinates.lon.toFixed(2)}`).toString("base64url");
 const defaultCache = await list({ prefix: `model-cache/${defaultKey}.json`, limit: 1 });
 const defaultAlreadyPending = pending.some((item) => item.key === defaultKey);
+let defaultCacheCurrent = false;
+if (defaultCache.blobs[0] && now - defaultCache.blobs[0].uploadedAt.getTime() <= 8 * 60 * 60 * 1000) {
+  try {
+    const response = await fetch(defaultCache.blobs[0].url, { cache: "no-store" });
+    if (response.ok) {
+      const forecast = await response.json();
+      defaultCacheCurrent = forecast.precipUnitVersion === 2;
+    }
+  } catch {
+    // A cache that cannot be inspected will be refreshed below.
+  }
+}
 if (
   !defaultAlreadyPending &&
-  (!defaultCache.blobs[0] || now - defaultCache.blobs[0].uploadedAt.getTime() > 8 * 60 * 60 * 1000)
+  !defaultCacheCurrent
 ) {
   pending.push({ key: defaultKey, ...defaultCoordinates, requestedAt: now });
 }

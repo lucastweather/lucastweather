@@ -79,6 +79,7 @@ try {
     const previous = await readForecast(key).catch(() => null);
     const forecast = {
       generatedAt: Number(previous?.generatedAt) || 0,
+      precipUnitVersion: Number(previous?.precipUnitVersion) || 0,
       hours: Array.isArray(previous?.hours) ? previous.hours : [],
       rapidUpdatedAt: fresh.rapidUpdatedAt,
       rapidPrecip: fresh.rapidPrecip,

@@ -4,6 +4,7 @@ import type { ModelHour } from "./metno.server";
 const CACHE_TTL_MS = 9 * 60 * 60 * 1000;
 const QUEUE_COOLDOWN_MS = 10 * 60 * 1000;
 const RAPID_REFRESH_MS = 70 * 60 * 1000;
+const PRECIP_UNIT_SCHEMA_VERSION = 2;
 const queuedAt = new Map<string, number>();
 const rapidQueuedAt = new Map<string, number>();
 
@@ -30,11 +31,13 @@ export async function getDownloadedModelHours(
     if (!blob || blob.statusCode !== 200) return null;
     const value = (await new Response(blob.stream).json()) as {
       generatedAt?: number;
+      precipUnitVersion?: number;
       hours?: ModelHour[];
       rapidUpdatedAt?: number;
       rapidPrecip?: RapidPrecipPoint[];
     };
     if (
+      value.precipUnitVersion !== PRECIP_UNIT_SCHEMA_VERSION ||
       !value.generatedAt ||
       Date.now() - value.generatedAt > CACHE_TTL_MS ||
       !Array.isArray(value.hours) ||
