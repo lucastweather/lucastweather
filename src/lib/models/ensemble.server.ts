@@ -277,7 +277,9 @@ export function buildDailyForecastFromHourly(
         weatherCode: dominant,
         tMax: Math.max(...list.map((h) => h.temp)),
         tMin: Math.min(...list.map((h) => h.temp)),
-        precipSum: list.reduce((s, h) => s + h.precip, 0),
+        // Keep the rain total separate from frozen precipitation so the UI
+        // never pairs a rain label with snow-equivalent accumulation.
+        precipSum: list.reduce((s, h) => s + (SNOW_CODES.has(h.weatherCode) ? 0 : h.precip), 0),
         // Snow depth estimate: 10 inches of snow per inch of liquid equivalent.
         snowSum: list.reduce((s, h) => s + (SNOW_CODES.has(h.weatherCode) ? h.precip * 10 : 0), 0),
         precipProb: Math.round(Math.max(...list.map((h) => h.precipProb))),

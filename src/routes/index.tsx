@@ -688,8 +688,14 @@ function getDailyVisualSummary(day: DailyForecast, hourly: HourlyPoint[]) {
     return { code: 95, cloudCover: 100, label: weatherLabel(95, 100, true), dayHasRain: true };
   }
 
-  if (snowHours.length >= Math.ceil(sample.length * 0.35)) {
-    return { code: 73, cloudCover: 100, label: weatherLabel(73, 100, true), dayHasRain };
+  if (day.snowSum > 0 || snowHours.length >= Math.ceil(sample.length * 0.35)) {
+    const rainAlongsideSnow = rainHours.some((hour) => hour.precip > 0 || hour.precipProb >= 40);
+    return {
+      code: 73,
+      cloudCover: 100,
+      label: rainAlongsideSnow ? "Rain and snow" : weatherLabel(73, 100, true),
+      dayHasRain: rainAlongsideSnow,
+    };
   }
 
   if (dayHasRain || rainHours.length >= Math.ceil(sample.length * 0.45)) {
@@ -797,7 +803,7 @@ function ForecastRow({
         : date.toLocaleDateString(undefined, { weekday: "short" });
   const md = `${date.getMonth() + 1}/${date.getDate()}`;
   const snowPossible = day.snowSum > 0 || [71, 73, 75, 77, 85, 86].includes(day.weatherCode) || visual.code === 73;
-  const rainPossible = visual.dayHasRain && !snowPossible;
+  const rainPossible = visual.dayHasRain;
 
   return (
     <li>
