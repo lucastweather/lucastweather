@@ -758,6 +758,23 @@ function getDailyVisualSummary(day: DailyForecast, hourly: HourlyPoint[]) {
   };
 }
 
+function formatDailyLiquidTotal(valueInches: number, units: "metric" | "imperial") {
+  if (valueInches <= 0) return units === "metric" ? "0.0 mm" : "0.00 in";
+  if (units === "metric") {
+    const mm = valueInches * 25.4;
+    return mm < 0.05 ? "<0.1 mm" : `${mm.toFixed(1)} mm`;
+  }
+  return valueInches < 0.005 ? "<0.01 in" : `${valueInches.toFixed(2)} in`;
+}
+
+function formatSnowEstimate(valueInches: number, units: "metric" | "imperial") {
+  if (units === "metric") {
+    const cm = valueInches * 2.54;
+    return cm < 0.05 ? "<0.1 cm" : `${cm.toFixed(1)} cm`;
+  }
+  return valueInches < 0.05 ? "<0.1 in" : `${valueInches.toFixed(1)} in`;
+}
+
 function ForecastRow({
   day,
   index,
@@ -778,6 +795,8 @@ function ForecastRow({
         ? "Tomorrow"
         : date.toLocaleDateString(undefined, { weekday: "short" });
   const md = `${date.getMonth() + 1}/${date.getDate()}`;
+  const snowPossible = day.snowSum > 0 || [71, 73, 75, 77, 85, 86].includes(day.weatherCode) || visual.code === 73;
+  const rainPossible = visual.dayHasRain && !snowPossible;
 
   return (
     <li>
@@ -794,16 +813,22 @@ function ForecastRow({
         </span>
         <span className="hidden sm:block text-sm text-muted-foreground">{visual.label}</span>
         <span className="text-xs text-info flex items-center gap-2 min-w-[64px] justify-end">
-          {(day.precipProb ?? 0) > 40 || visual.dayHasRain ? (
-            <>
-              {day.precipSum > 0 && (
-                <span className="font-mono">💧 {formatPrecipitation(day.precipSum, units)}</span>
-              )}
-              <span className="font-mono">Rain</span>
-            </>
-          ) : (
-            <span className="font-mono text-muted-foreground/40">—</span>
+          {snowPossible && (
+            <span className="font-mono text-sky-500">
+              ❄ {day.snowSum > 0 ? formatSnowEstimate(day.snowSum, units) : "Snow possible"}
+            </span>
           )}
+          {rainPossible ? (
+            <>
+              {day.precipSum > 0 ? (
+                <span className="font-mono">💧 {formatDailyLiquidTotal(day.precipSum, units)}</span>
+              ) : (
+                <span className="font-mono">Rain chance</span>
+              )}
+            </>
+          ) : !snowPossible ? (
+            <span className="font-mono text-muted-foreground/40">—</span>
+          ) : null}
         </span>
         <span className="font-mono text-sm flex items-center gap-2">
           <span className="font-semibold">{Math.round(toDisplayTemperature(day.tMax, units))}°</span>
@@ -817,8 +842,10 @@ function ForecastRow({
             {forecastNarrative(day, { code: visual.code, cloudCover: visual.cloudCover }, units)}
           </p>
           <p>
-            High {formatTemperature(day.tMax, units)} · Low {formatTemperature(day.tMin, units)} · Precip{" "}
-            {formatPrecipitation(day.precipSum, units)}
+            High {formatTemperature(day.tMax, units)} · Low {formatTemperature(day.tMin, units)} · Liquid precip{" "}
+            {formatDailyLiquidTotal(day.precipSum, units)}
+            {day.precipSum === 0 && day.precipProb >= 40 ? ` (${Math.round(day.precipProb)}% chance)` : ""}
+            {day.snowSum > 0 ? ` · Snow about ${formatSnowEstimate(day.snowSum, units)} (10:1 SLR)` : ""}
           </p>
           <HourlyGraph hours={hourly.filter((h) => localDateKey(h.time) === day.date)} />
         </div>

@@ -33,6 +33,8 @@ export type DailyForecast = {
   tMax: number;
   tMin: number;
   precipSum: number;
+  /** Estimated snow depth in inches, calculated at a 10:1 snow-to-liquid ratio. */
+  snowSum: number;
   precipProb: number;
   sunrise?: string;
   sunset?: string;

@@ -153,6 +153,7 @@ export function precipToRainCode(precip: number): number {
 }
 
 const RAIN_CODES = new Set([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82]);
+const SNOW_CODES = new Set([71, 73, 75, 77, 85, 86]);
 
 function blend(members: ModelHour[][]): ModelHour[] {
   const primary = members[0];
@@ -277,6 +278,8 @@ export function buildDailyForecastFromHourly(
         tMax: Math.max(...list.map((h) => h.temp)),
         tMin: Math.min(...list.map((h) => h.temp)),
         precipSum: list.reduce((s, h) => s + h.precip, 0),
+        // Snow depth estimate: 10 inches of snow per inch of liquid equivalent.
+        snowSum: list.reduce((s, h) => s + (SNOW_CODES.has(h.weatherCode) ? h.precip * 10 : 0), 0),
         precipProb: Math.round(Math.max(...list.map((h) => h.precipProb))),
         sunrise: ev ? localIso(ev.sunrise, offsetSeconds) : undefined,
         sunset: ev ? localIso(ev.sunset, offsetSeconds) : undefined,
@@ -314,7 +317,7 @@ export async function buildEnsembleForecast(
   const merged = blend(members).sort((a, b) => a.timeMs - b.timeMs);
 
   for (const h of merged) {
-    if (RAIN_CODES.has(h.weatherCode)) {
+    if (RAIN_CODES.has(h.weatherCode) && h.precip > 0) {
       h.weatherCode = precipToRainCode(h.precip);
     }
   }
