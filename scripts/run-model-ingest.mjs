@@ -46,7 +46,7 @@ if (defaultCache.blobs[0] && now - defaultCache.blobs[0].uploadedAt.getTime() <=
     const response = await fetch(defaultCache.blobs[0].url, { cache: "no-store" });
     if (response.ok) {
       const forecast = await response.json();
-      defaultCacheCurrent = forecast.precipUnitVersion === 2;
+      defaultCacheCurrent = forecast.precipUnitVersion === 2 && forecast.modelBlendVersion === 2;
     }
   } catch {
     // A cache that cannot be inspected will be refreshed below.

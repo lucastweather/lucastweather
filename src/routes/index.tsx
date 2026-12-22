@@ -192,6 +192,11 @@ function WeatherPage() {
           <span className="chip px-2 py-0.5 text-[10px] text-primary border-primary/40 flex items-center gap-1 normal-case tracking-normal">
             <Sparkles className="size-3" /> AI Ensemble
           </span>
+          {data?.models?.filter((model) => model.includes("ENS") || model.includes("GEFS")).length ? (
+            <span className="chip px-2 py-0.5 text-[10px] text-muted-foreground normal-case tracking-normal">
+              {data.models.filter((model) => model.includes("ENS") || model.includes("GEFS")).join(" · ")}
+            </span>
+          ) : null}
         </div>
 
         <div className="relative mt-5 flex items-center gap-7 flex-wrap">

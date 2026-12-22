@@ -80,6 +80,8 @@ try {
     const forecast = {
       generatedAt: Number(previous?.generatedAt) || 0,
       precipUnitVersion: Number(previous?.precipUnitVersion) || 0,
+      modelBlendVersion: Number(previous?.modelBlendVersion) || 0,
+      modelSources: Array.isArray(previous?.modelSources) ? previous.modelSources : [],
       hours: Array.isArray(previous?.hours) ? previous.hours : [],
       rapidUpdatedAt: fresh.rapidUpdatedAt,
       rapidPrecip: fresh.rapidPrecip,

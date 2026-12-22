@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download ECMWF IFS and AIFS GRIB2 fields and sample queued coordinates."""
+"""Download and sample ECMWF, NOAA and ECCC model guidance for queued coordinates."""
 
 from __future__ import annotations
 
@@ -27,6 +27,8 @@ MODEL_CONFIG = {
     "ifs": {"steps": list(range(0, 73, 3)), "model": "ifs"},
     "aifs": {"steps": list(range(0, 361, 6)), "model": "aifs-single"},
 }
+ENS_STEPS = list(range(0, 145, 6))
+ENS_NUMBERS = list(range(1, 51, 5))
 
 
 def c_to_f(value: float) -> float:
@@ -100,6 +102,39 @@ def download_model(model: str, target: Path) -> datetime:
     return result.datetime.replace(tzinfo=timezone.utc)
 
 
+def download_ecmwf_ensemble(target: Path) -> datetime:
+    """Download a regular 10-member sample of ECMWF's 50-member ENS."""
+    failures = []
+    result = None
+    for source in ("aws", "google", "azure", "ecmwf"):
+        client = Client(
+            source=source,
+            model="ifs",
+            resol="0p25",
+            maximum_retries=2,
+            retry_after=3,
+            use_server_retry_after=False,
+        )
+        target.unlink(missing_ok=True)
+        try:
+            result = client.retrieve(
+                stream="enfo",
+                type="ef",
+                param=PARAMETERS,
+                step=ENS_STEPS,
+                number=ENS_NUMBERS,
+                target=str(target),
+            )
+            break
+        except Exception as error:
+            failures.append(f"{source}: {error}")
+    if result is None:
+        raise RuntimeError("All ECMWF ENS sources failed: " + " | ".join(failures))
+    if not target.exists() or target.stat().st_size == 0:
+        raise RuntimeError("ECMWF ENS returned an empty GRIB file")
+    return result.datetime.replace(tzinfo=timezone.utc)
+
+
 def read_nearest_fields(path: Path, sites: list[dict]) -> dict[str, dict[int, dict[str, float]]]:
     output = {site["key"]: {} for site in sites}
     grid_indices: dict[str, int] = {}
@@ -124,6 +159,34 @@ def read_nearest_fields(path: Path, sites: list[dict]) -> dict[str, dict[int, di
                         # ECMWF migrated GRIB2 precipitation from metres to the
                         # WMO unit kg m-2. One kg m-2 is one mm of water; the
                         # legacy ECMWF unit m needs the 1000x larger scale.
+                        row["tpScale"] = 1 / 25.4 if "kg" in units or "mm" in units else 39.3700787
+            finally:
+                codes_release(handle)
+    return output
+
+
+def read_nearest_ensemble_fields(
+    path: Path,
+    sites: list[dict],
+) -> dict[str, dict[int, dict[int, dict[str, float]]]]:
+    output = {site["key"]: {} for site in sites}
+    grid_indices: dict[str, int] = {}
+    with path.open("rb") as source:
+        while handle := codes_grib_new_from_file(source):
+            try:
+                short_name = codes_get(handle, "shortName")
+                step = int(codes_get(handle, "endStep"))
+                member = int(codes_get(handle, "number"))
+                units = str(codes_get(handle, "units")).lower() if short_name == "tp" else ""
+                for site in sites:
+                    key = site["key"]
+                    if key not in grid_indices:
+                        nearest = codes_grib_find_nearest(handle, site["lat"], site["lon"])[0]
+                        grid_indices[key] = int(nearest["index"])
+                    value = codes_get_double_element(handle, "values", grid_indices[key])
+                    row = output[key].setdefault(member, {}).setdefault(step, {})
+                    row[short_name] = float(value)
+                    if short_name == "tp":
                         row["tpScale"] = 1 / 25.4 if "kg" in units or "mm" in units else 39.3700787
             finally:
                 codes_release(handle)
@@ -175,7 +238,7 @@ def download_ncep_model(
     tmp: Path,
     model: str,
 ) -> tuple[datetime | None, dict[str, dict[int, dict[str, float]]]]:
-    """Download regionalized GFS or HRRR GRIB2 subsets from NOAA NOMADS."""
+    """Download regionalized GFS, GEFS mean, or HRRR GRIB2 subsets from NOMADS."""
     if model == "gfs":
         cycle = ncep_cycle(model)
         steps = [*range(0, 73, 3), *range(84, 385, 12)]
@@ -186,6 +249,21 @@ def download_ncep_model(
             "var_TMP": "on", "lev_2_m_above_ground": "on",
             "var_DPT": "on", "var_UGRD": "on", "lev_10_m_above_ground": "on",
             "var_VGRD": "on", "var_PRMSL": "on", "lev_mean_sea_level": "on",
+            "var_APCP": "on", "lev_surface": "on",
+            "var_TCDC": "on", "lev_entire_atmosphere": "on",
+        }
+        eligible_sites = sites
+    elif model == "gefs":
+        cycle = ncep_cycle(model)
+        steps = list(range(0, 241, 6))
+        endpoint = "filter_gefs_atmos_0p25s.pl"
+        path = "pgrb2s.0p25"
+        directory = f"/gefs.{cycle:%Y%m%d}/{cycle:%H}/atmos/pgrb2sp25"
+        params = {
+            "var_TMP": "on", "lev_2_m_above_ground": "on",
+            "var_DPT": "on",
+            "var_UGRD": "on", "var_VGRD": "on", "lev_10_m_above_ground": "on",
+            "var_PRMSL": "on", "lev_mean_sea_level": "on",
             "var_APCP": "on", "lev_surface": "on",
             "var_TCDC": "on", "lev_entire_atmosphere": "on",
         }
@@ -217,9 +295,10 @@ def download_ncep_model(
     # downloads only the variables and area needed by that tile.
     tiles: dict[tuple[int, int], list[dict]] = {}
     for site in eligible_sites:
-        lat_origin = -90 if model == "gfs" else -90
-        lon = site["lon"] % 360 if model == "gfs" else site["lon"]
-        lon_origin = 0 if model == "gfs" else -180
+        global_grid = model in {"gfs", "gefs"}
+        lat_origin = -90
+        lon = site["lon"] % 360 if global_grid else site["lon"]
+        lon_origin = 0 if global_grid else -180
         lat_tile = math.floor((site["lat"] - lat_origin) / 5)
         lon_tile = math.floor((lon - lon_origin) / 5)
         tiles.setdefault((lat_tile, lon_tile), []).append(site)
@@ -227,8 +306,9 @@ def download_ncep_model(
     target_dir = tmp / model
     target_dir.mkdir(parents=True, exist_ok=True)
     for (lat_tile, lon_tile), tile_sites in tiles.items():
-        lat_origin = -90 if model == "gfs" else -90
-        lon_origin = 0 if model == "gfs" else -180
+        global_grid = model in {"gfs", "gefs"}
+        lat_origin = -90
+        lon_origin = 0 if global_grid else -180
         bottom = max(-90, lat_origin + lat_tile * 5 - 1)
         top = min(90, bottom + 7)
         left = max(lon_origin, lon_origin + lon_tile * 5 - 1)
@@ -236,8 +316,10 @@ def download_ncep_model(
         grid_indices: dict[str, int] = {}
         for step in steps:
             lead = f"{step:03d}" if model == "gfs" else f"{step:02d}"
-            if model == "gfs":
+            if model in {"gfs", "gefs"}:
                 filename = f"gfs.t{cycle:%H}z.{path}.f{lead}"
+                if model == "gefs":
+                    filename = f"geavg.t{cycle:%H}z.{path}.f{lead}"
             else:
                 filename = f"hrrr.t{cycle:%H}z.{path}f{lead}.grib2"
             query = {
@@ -531,24 +613,53 @@ def to_hours(
     return hours
 
 
-def blend_models(ifs: list[dict], aifs: list[dict]) -> list[dict]:
-    aifs_by_time = {row["timeMs"]: row for row in aifs}
+def mean_ensemble_hours(members: list[list[dict]]) -> list[dict]:
+    """Reduce sampled member traces to a mean and empirical rain probability."""
+    by_time: dict[int, list[dict]] = {}
+    for member in members:
+        for hour in member:
+            by_time.setdefault(hour["timeMs"], []).append(hour)
+
+    result = []
+    averaged_fields = (
+        "temp", "dewPoint", "humidity", "pressure", "windSpeed", "windGust",
+        "cloudCover", "uvIndex", "precip",
+    )
+    for time_ms in sorted(by_time):
+        samples = by_time[time_ms]
+        row = {key: sum(sample[key] for sample in samples) / len(samples) for key in averaged_fields}
+        u = sum(-sample["windSpeed"] * math.sin(math.radians(sample["windDirection"])) for sample in samples)
+        v = sum(-sample["windSpeed"] * math.cos(math.radians(sample["windDirection"])) for sample in samples)
+        row["timeMs"] = time_ms
+        row["windDirection"] = (math.degrees(math.atan2(-u, -v)) + 360) % 360
+        row["precipProb"] = 100 * sum(sample["precip"] > 0.004 for sample in samples) / len(samples)
+        temp_k = (row["temp"] - 32) * 5 / 9 + 273.15
+        row["weatherCode"] = weather_code(temp_k, row["precip"], row["cloudCover"])
+        result.append(row)
+    return result
+
+
+def blend_models(models: list[list[dict]]) -> list[dict]:
+    by_time: dict[int, list[dict]] = {}
+    for model in models:
+        for row in model:
+            by_time.setdefault(row["timeMs"], []).append(row)
+
     blended = []
-    for primary in ifs:
-        other = aifs_by_time.get(primary["timeMs"])
-        if not other:
-            blended.append(primary)
-            continue
-        row = dict(primary)
-        for key in ("temp", "dewPoint", "humidity", "pressure", "windSpeed", "cloudCover"):
-            row[key] = (primary[key] + other[key]) / 2
-        row["windGust"] = max(primary["windGust"], other["windGust"])
-        row["precip"] = primary["precip"]
-        row["precipProb"] = max(primary["precipProb"], other["precipProb"])
+    averaged = ("temp", "dewPoint", "humidity", "pressure", "windSpeed", "cloudCover", "precip", "precipProb")
+    for time_ms in sorted(by_time):
+        samples = by_time[time_ms]
+        row = dict(samples[0])
+        for key in averaged:
+            row[key] = sum(sample[key] for sample in samples) / len(samples)
+        row["windGust"] = max(sample["windGust"] for sample in samples)
+        u = sum(-sample["windSpeed"] * math.sin(math.radians(sample["windDirection"])) for sample in samples)
+        v = sum(-sample["windSpeed"] * math.cos(math.radians(sample["windDirection"])) for sample in samples)
+        row["windDirection"] = (math.degrees(math.atan2(-u, -v)) + 360) % 360
+        if any(sample["weatherCode"] >= 95 for sample in samples):
+            row["weatherCode"] = 95
         blended.append(row)
-    ifs_times = {row["timeMs"] for row in ifs}
-    blended.extend(row for row in aifs if row["timeMs"] not in ifs_times)
-    return sorted(blended, key=lambda row: row["timeMs"])
+    return blended
 
 
 def interpolate_hourly(points: list[dict]) -> list[dict]:
@@ -628,6 +739,26 @@ def main() -> None:
     if gfs_cycle is not None and gfs_fields is not None:
         ncep_results["gfs"] = (gfs_cycle, gfs_fields)
     try:
+        print("Downloading NOAA GEFS ensemble-mean subsets…", flush=True)
+        gefs_cycle, gefs_fields = download_ncep_model(sites, tmp, "gefs")
+        if gefs_cycle is not None:
+            ncep_results["gefs"] = (gefs_cycle, gefs_fields)
+            print(f"Downloaded NOAA GEFS ensemble mean from {gefs_cycle.isoformat()}", flush=True)
+    except Exception as error:
+        print(f"NOAA GEFS ensemble ingest failed: {error}", file=sys.stderr, flush=True)
+
+    ecmwf_ens = None
+    try:
+        ens_target = tmp / "ecmwf-ens.grib2"
+        print("Downloading ECMWF ENS member sample…", flush=True)
+        ens_cycle = download_ecmwf_ensemble(ens_target)
+        ens_fields = read_nearest_ensemble_fields(ens_target, sites)
+        ecmwf_ens = (ens_cycle, ens_fields)
+        print(f"Downloaded and sampled 10 ECMWF ENS members from {ens_cycle.isoformat()}", flush=True)
+    except Exception as error:
+        print(f"ECMWF ENS ingest failed: {error}", file=sys.stderr, flush=True)
+
+    try:
         print("Downloading NOAA HRRR subsets…", flush=True)
         hrrr_cycle, hrrr_fields = download_ncep_model(sites, tmp, "hrrr")
         if hrrr_cycle is not None:
@@ -636,10 +767,20 @@ def main() -> None:
     except Exception as error:
         print(f"NOAA HRRR ingest failed: {error}", file=sys.stderr, flush=True)
 
-    if not model_results and not ncep_results:
+    if not model_results and not ncep_results and not ecmwf_ens:
         raise RuntimeError("No ECMWF or NOAA model data could be downloaded")
 
     generated_at = int(datetime.now(timezone.utc).timestamp() * 1000)
+    source_labels = {
+        "ifs": "ECMWF IFS",
+        "aifs": "ECMWF AIFS",
+        "gfs": "NOAA GFS",
+        "gefs": "NOAA GEFS ensemble mean",
+        "hrrr": "NOAA HRRR",
+    }
+    model_sources = [source_labels[model] for model in [*model_results, *ncep_results]]
+    if ecmwf_ens:
+        model_sources.append("ECMWF ENS (10 members)")
     for site in sites:
         members = []
         for model, (base, fields_by_site) in model_results.items():
@@ -655,16 +796,29 @@ def main() -> None:
             )
             if model_hours:
                 members.append(interpolate_hourly(model_hours))
+        if ecmwf_ens:
+            ens_cycle, fields_by_site = ecmwf_ens
+            ens_member_hours = [
+                to_hours(site, steps, ens_cycle)
+                for steps in fields_by_site.get(site["key"], {}).values()
+            ]
+            ens_member_hours = [hours for hours in ens_member_hours if hours]
+            if ens_member_hours:
+                members.append(interpolate_hourly(mean_ensemble_hours(ens_member_hours)))
         if not members:
             continue
-        hours = members[0]
-        for member in members[1:]:
-            hours = blend_models(hours, member)
+        hours = blend_models(members)
         if len(hours) < 24:
             continue
         hours = interpolate_hourly(hours)
         (output_dir / f"{site['key']}.json").write_text(
-            json.dumps({"generatedAt": generated_at, "precipUnitVersion": 2, "hours": hours}, separators=(",", ":")),
+            json.dumps({
+                "generatedAt": generated_at,
+                "precipUnitVersion": 2,
+                "modelBlendVersion": 2,
+                "modelSources": model_sources,
+                "hours": hours,
+            }, separators=(",", ":")),
             encoding="utf-8",
         )
 

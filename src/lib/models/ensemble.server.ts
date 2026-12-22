@@ -1,7 +1,7 @@
 /**
  * Lucast AI ensemble.
  *
- * Blends downloaded ECMWF IFS/AIFS and NOAA GFS forecast hours. MinuteCast
+ * Blends downloaded ECMWF IFS/AIFS/ENS and NOAA GFS/GEFS forecast hours. MinuteCast
  * adds rapid-refresh NOAA and ECCC convection-allowing precipitation guidance.
  */
 
@@ -59,6 +59,7 @@ export type EnsembleResult = {
   }>;
   minutely: Array<{ time: string; precip: number; precipProb: number }>;
   utcOffsetSeconds: number;
+  models: string[];
 };
 
 // ---------------------------------------------------------------------------
@@ -392,5 +393,12 @@ export async function buildEnsembleForecast(
 
   const minutely = buildMinutelyFromRapidModels(downloaded?.rapidPrecip, nowMs, fallbackMinutely) ?? fallbackMinutely;
 
-  return { current, daily, hourly, minutely, utcOffsetSeconds: offsetSeconds };
+  return {
+    current,
+    daily,
+    hourly,
+    minutely,
+    utcOffsetSeconds: offsetSeconds,
+    models: downloaded?.modelSources ?? [],
+  };
 }

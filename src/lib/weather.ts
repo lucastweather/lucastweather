@@ -1,4 +1,4 @@
-// Weather and geocoding helpers for downloadable ECMWF IFS/AIFS and NOAA GFS
+// Weather and geocoding helpers for downloadable ECMWF IFS/AIFS/ENS and NOAA GFS/GEFS
 // forecasts, with NOAA/ECCC rapid-refresh guidance for MinuteCast.
 
 export type GeoResult = {
@@ -145,6 +145,7 @@ export async function fetchWeather(
     minutely: d.minutely as MinutelyPoint[],
     utcOffsetSeconds: d.utcOffsetSeconds,
     isPremium: d.isPremium,
+    models: d.models,
   };
 }
 
