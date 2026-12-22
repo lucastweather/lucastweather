@@ -12,6 +12,7 @@ import {
   Sparkles,
   Radar,
   CloudRain,
+  Snowflake,
   Globe2,
   MapPin,
   Crown,
@@ -815,7 +816,8 @@ function ForecastRow({
         <span className="text-xs text-info flex items-center gap-2 min-w-[64px] justify-end">
           {snowPossible && (
             <span className="font-mono text-sky-500">
-              ❄ {day.snowSum > 0 ? formatSnowEstimate(day.snowSum, units) : "Snow possible"}
+              <Snowflake aria-hidden="true" className="mr-1 inline size-3.5" />
+              {day.snowSum > 0 ? formatSnowEstimate(day.snowSum, units) : "Snow possible"}
             </span>
           )}
           {rainPossible ? (
