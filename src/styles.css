@@ -324,6 +324,10 @@
   }
   .weather-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.7rem; }
   .weather-detail-card { min-height: 142px; border-radius: 1rem; padding: 1rem; background: color-mix(in oklab, var(--primary) 6%, var(--surface)); }
+  .weather-month { min-width: 118px; display: flex; flex-direction: column; align-items: flex-start; padding: 0.75rem; border-radius: 0.9rem; background: color-mix(in oklab, var(--primary) 6%, var(--surface)); border: 1px solid transparent; text-align: left; }
+  .weather-month:hover { background: color-mix(in oklab, var(--primary) 11%, var(--surface)); }
+  .weather-month-selected { border-color: color-mix(in oklab, var(--primary) 55%, var(--border)); background: color-mix(in oklab, var(--primary) 13%, var(--surface)); }
+  .weather-climate-feature { border-radius: 1rem; padding: 1.2rem; background: color-mix(in oklab, var(--primary) 6%, var(--surface)); }
   @media (min-width: 640px) { .weather-detail-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.85rem; } }
   @media (min-width: 1024px) { .weather-detail-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 }
