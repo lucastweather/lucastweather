@@ -50,6 +50,8 @@ import AirQualityPanel from "@/components/AirQualityPanel";
 import SunMoonPanel from "@/components/SunMoonPanel";
 import DonationForm from "@/components/DonationForm";
 import TideForecast from "@/components/TideForecast";
+import DailyForecastStrip from "@/components/DailyForecastStrip";
+import WeatherDetailsGrid from "@/components/WeatherDetailsGrid";
 import { formatDistance, formatPrecipitation, formatPressure, formatTemperature, formatWind, toDisplayTemperature, usePreferences } from "@/lib/preferences";
 
 export const Route = createFileRoute("/")({
@@ -307,6 +309,15 @@ function WeatherPage() {
         </div>
       </section>
 
+      <DailyForecastStrip days={data?.daily ?? []} loading={!data} />
+
+      {/* Daily activity recommendations */}
+      {data && (
+        <DailyRecommendations current={currentWeather ?? data.current} today={data.daily[0]} cityName={city.name} />
+      )}
+
+      <WeatherDetailsGrid current={currentWeather} today={data?.daily?.[0]} />
+
       {/* Sun & Moon */}
       <SunMoonPanel sunrise={data?.daily?.[0]?.sunrise} sunset={data?.daily?.[0]?.sunset} />
 
@@ -314,11 +325,6 @@ function WeatherPage() {
       <AirQualityPanel lat={city.latitude} lon={city.longitude} />
 
       <TideForecast lat={city.latitude} lon={city.longitude} />
-
-      {/* Daily activity recommendations */}
-      {data && (
-        <DailyRecommendations current={currentWeather ?? data.current} today={data.daily[0]} cityName={city.name} />
-      )}
 
       {/* Nearby weather cameras */}
       <WeatherCameras cityName={city.name} lat={city.latitude} lon={city.longitude} />

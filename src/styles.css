@@ -285,6 +285,47 @@
   .forecast-row:hover {
     background: color-mix(in oklab, var(--primary) 5%, white);
   }
+  .weather-overview {
+    background: color-mix(in oklab, var(--primary) 4%, var(--surface));
+    border: 1px solid color-mix(in oklab, var(--primary) 12%, var(--color-border));
+    border-radius: 1.25rem;
+  }
+  .weather-day {
+    min-width: 92px;
+    min-height: 156px;
+    padding: 0.8rem 0.7rem;
+    border-radius: 0.9rem;
+    background: color-mix(in oklab, var(--primary) 7%, var(--surface));
+    text-align: center;
+    flex: 0 0 auto;
+  }
+  .weather-day-today {
+    background: color-mix(in oklab, var(--primary) 18%, var(--surface));
+    outline: 1px solid color-mix(in oklab, var(--primary) 42%, transparent);
+  }
+  .weather-recommendation-row {
+    min-width: 205px;
+    min-height: 58px;
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.55rem 0.7rem;
+    border-radius: 0.85rem;
+    border: 1px solid transparent;
+    background: color-mix(in oklab, var(--primary) 6%, var(--surface));
+  }
+  .weather-recommendation-row:hover { background: color-mix(in oklab, var(--primary) 11%, var(--surface)); }
+  .weather-recommendation-active { border-color: color-mix(in oklab, var(--primary) 55%, var(--color-border)); background: color-mix(in oklab, var(--primary) 12%, var(--surface)); }
+  .weather-recommendation-detail {
+    min-height: 220px;
+    padding: 1.2rem;
+    border-radius: 1rem;
+    background: color-mix(in oklab, var(--primary) 7%, var(--surface));
+  }
+  .weather-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.7rem; }
+  .weather-detail-card { min-height: 142px; border-radius: 1rem; padding: 1rem; background: color-mix(in oklab, var(--primary) 6%, var(--surface)); }
+  @media (min-width: 640px) { .weather-detail-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.85rem; } }
+  @media (min-width: 1024px) { .weather-detail-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 }
 
 @media (max-width: 640px) {

@@ -1,4 +1,5 @@
-import { Sparkles, Sun, Umbrella, Wind, Snowflake, Trees, Coffee, Bike, Tent, Camera, Waves, BookOpen, Droplets } from "lucide-react";
+import { Sparkles, Sun, Umbrella, Wind, Snowflake, Trees, Coffee, Bike, Tent, Camera, Waves, BookOpen, Droplets, ShieldCheck } from "lucide-react";
+import { useState } from "react";
 import type { CurrentWeather, DailyForecast } from "@/lib/weather";
 import { formatTemperature, formatWind, usePreferences, type UnitSystem } from "@/lib/preferences";
 
@@ -165,48 +166,27 @@ export default function DailyRecommendations({
 }) {
   const { units } = usePreferences();
   const recs = recommend(current, today, units);
+  const [tab, setTab] = useState<"safety" | "activities">("safety");
+  const visible = tab === "safety"
+    ? recs.filter((recommendation) => recommendation.tone !== "good").concat(recs.filter((recommendation) => recommendation.tone === "good").slice(0, 2))
+    : recs.filter((recommendation) => recommendation.tone === "good");
+  const [selected, setSelected] = useState(0);
+  const active = visible[Math.min(selected, Math.max(visible.length - 1, 0))];
 
   return (
-    <section className="panel p-6">
-      <div className="flex items-center justify-between flex-wrap gap-2 mb-4">
-        <h2 className="text-lg font-semibold flex items-center gap-2">
-          <Sparkles className="size-5 text-primary" /> Today in {cityName}
-        </h2>
-        <span className="text-[10px] uppercase tracking-wider chip px-2 py-0.5 text-muted-foreground">
-          AI suggestions
-        </span>
+    <section className="weather-overview panel p-4 sm:p-5">
+      <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
+        <div><h2 className="text-xl font-semibold flex items-center gap-2"><Sparkles className="size-5 text-primary" /> Weather recommendations</h2><p className="text-xs text-muted-foreground mt-1">Suggestions for {cityName}, based on today’s forecast</p></div>
+        <div className="flex gap-1 rounded-xl bg-surface-2 p-1" role="tablist" aria-label="Recommendation category">
+          <button type="button" role="tab" aria-selected={tab === "safety"} onClick={() => { setTab("safety"); setSelected(0); }} className={`rounded-lg px-3 py-2 text-sm ${tab === "safety" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>Health and safety</button>
+          <button type="button" role="tab" aria-selected={tab === "activities"} onClick={() => { setTab("activities"); setSelected(0); }} className={`rounded-lg px-3 py-2 text-sm ${tab === "activities" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>Activities</button>
+        </div>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {recs.map((r, i) => (
-          <div
-            key={i}
-            className={`rounded-xl border p-3 flex gap-3 items-start ${
-              r.tone === "good"
-                ? "border-success/30 bg-success/5"
-                : r.tone === "warn"
-                  ? "border-warning/30 bg-warning/5"
-                  : "border-border bg-surface-2"
-            }`}
-          >
-            <div
-              className={`size-9 rounded-lg flex items-center justify-center shrink-0 ${
-                r.tone === "good"
-                  ? "bg-success/15 text-success"
-                  : r.tone === "warn"
-                    ? "bg-warning/15 text-warning"
-                    : "bg-muted text-muted-foreground"
-              }`}
-            >
-              {r.icon}
-            </div>
-            <div className="min-w-0">
-              <div className="text-sm font-medium">{r.title}</div>
-              <div className="text-xs text-muted-foreground mt-0.5 leading-snug">
-                {r.detail}
-              </div>
-            </div>
-          </div>
-        ))}
+      <div className="grid lg:grid-cols-[minmax(230px,0.8fr)_1.8fr] gap-3">
+        <div className="flex lg:flex-col gap-2 overflow-x-auto lg:overflow-visible pb-1">{visible.map((r, i) => <button key={`${r.title}-${i}`} type="button" onClick={() => setSelected(i)} className={`weather-recommendation-row ${i === selected ? "weather-recommendation-active" : ""}`}>
+          <span className={`size-9 rounded-full grid place-items-center shrink-0 ${r.tone === "good" ? "bg-success/15 text-success" : r.tone === "warn" ? "bg-warning/15 text-warning" : "bg-muted text-muted-foreground"}`}>{r.icon}</span><span className="min-w-0 flex-1 text-left text-sm font-semibold">{r.title}</span><span className={`size-2.5 rounded-full shrink-0 ${r.tone === "good" ? "bg-success" : r.tone === "warn" ? "bg-warning" : "bg-primary"}`} />
+        </button>)}</div>
+        {active ? <article className="weather-recommendation-detail"><div className="flex items-center gap-3"><span className="size-11 rounded-full bg-primary/15 text-primary grid place-items-center">{active.icon}</span><h3 className="text-lg font-semibold">{active.title}</h3></div><div className="border-t border-dashed border-border my-4"/><p className="text-base text-muted-foreground">{active.detail}</p><div className="mt-6 flex items-center gap-2 text-xs text-muted-foreground"><ShieldCheck className="size-4 text-primary"/>Based on current conditions and today’s forecast</div></article> : <article className="weather-recommendation-detail text-sm text-muted-foreground">No recommendations in this category right now.</article>}
       </div>
     </section>
   );
