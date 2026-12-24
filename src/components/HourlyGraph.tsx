@@ -23,7 +23,7 @@ const GRAPH_MODES = [
   },
   {
     key: "rain",
-    label: "Rain",
+    label: "Precip",
     unit: "in",
     color: "var(--primary)",
     value: (h: HourlyPoint) => h.precip,
@@ -88,6 +88,7 @@ const GRAPH_MODES = [
 ] as const;
 
 type GraphMode = (typeof GRAPH_MODES)[number]["key"];
+const SNOW_CODES = new Set([71, 73, 75, 77, 85, 86]);
 
 function convertGraphValue(value: number, mode: GraphMode, units: UnitSystem) {
   if (units !== "metric") return value;
@@ -163,7 +164,7 @@ export default function HourlyGraph({ hours }: { hours: HourlyPoint[] }) {
           {unit ? ` (${unit})` : ""}
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="size-2 rounded-full bg-primary" /> Rainfall bars
+          <span className="size-2 rounded-full bg-primary" /> Precipitation bars
         </span>
       </div>
       <div className="flex flex-wrap gap-1.5 mb-3">
@@ -204,6 +205,10 @@ export default function HourlyGraph({ hours }: { hours: HourlyPoint[] }) {
               <stop offset="0%" stopColor="var(--primary)" stopOpacity="0.9" />
               <stop offset="100%" stopColor="var(--primary)" stopOpacity="0.35" />
             </linearGradient>
+            <linearGradient id="snowFill" x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0%" stopColor="#7dd3fc" stopOpacity="0.95" />
+              <stop offset="100%" stopColor="#38bdf8" stopOpacity="0.45" />
+            </linearGradient>
           </defs>
 
           {[20, 40, 60, 80].map((line) => (
@@ -231,10 +236,11 @@ export default function HourlyGraph({ hours }: { hours: HourlyPoint[] }) {
           />
 
           {hours.map((h, i) => {
-            const showRain = h.precipProb > 40 || h.precip > 0;
-            if (!showRain) return null;
+            // Bars represent forecast accumulation. Keep probability-only
+            // chances in text/tooltips so a 0.00 amount has no rain bar.
+            if (h.precip < 0.005) return null;
             const ratio = h.precip / maxPrecip;
-            const barH = h.precip > 0 ? Math.max(3, ratio * 22) : (h.precipProb / 100) * 6;
+            const barH = Math.max(3, ratio * 22);
             const barW = stepX * 0.55;
             const x = i * stepX - barW / 2;
             const barY = 95 - barH;
@@ -245,7 +251,7 @@ export default function HourlyGraph({ hours }: { hours: HourlyPoint[] }) {
                 y={barY}
                 width={barW}
                 height={barH}
-                fill="url(#rainFill)"
+                fill={SNOW_CODES.has(h.weatherCode) ? "url(#snowFill)" : "url(#rainFill)"}
                 rx="0.5"
                 style={{
                   transformOrigin: `${i * stepX}px 95px`,
@@ -310,9 +316,11 @@ export default function HourlyGraph({ hours }: { hours: HourlyPoint[] }) {
               Wind {formatWind(hover.windSpeed, units)} · Gust{" "}
               {formatWind(hover.windGust ?? hover.windSpeed, units)}
             </div>
-            {(hover.precipProb > 20 || hover.precip > 0) && (
+            {hover.precip >= 0.005 && (
               <div className="font-mono text-info">
-                💧 Rain · {formatPrecipitation(hover.precip, units)}
+                {SNOW_CODES.has(hover.weatherCode)
+                  ? `❄ Snow · ${units === "metric" ? `${(hover.precip * 10 * 2.54).toFixed(1)} cm` : `${(hover.precip * 10).toFixed(1)} in`} (10:1 SLR)`
+                  : `💧 Rain · ${formatPrecipitation(hover.precip, units)}`}
               </div>
             )}
           </div>

@@ -658,13 +658,14 @@ function Metric({ icon, label, value }: { icon: React.ReactNode; label: string; 
 }
 
 function getDailyVisualSummary(day: DailyForecast, hourly: HourlyPoint[]) {
+  const isSnowCode = (code: number) => [71, 73, 75, 77, 85, 86].includes(code);
+  const isRainSignal = (hour: HourlyPoint) =>
+    !isSnowCode(hour.weatherCode) &&
+    (isRainWeatherCode(hour.weatherCode) || hour.precip >= 0.005 || (hour.precipProb ?? 0) >= 40 && hour.temp > 36);
   const sameDay = hourly.filter((hour) => localDateKey(hour.time) === day.date);
   const daytime = sameDay.filter((hour) => hour.isDay);
   const sample = daytime.length > 0 ? daytime : sameDay;
-  const daytimeRainHours = daytime.filter(
-    (hour) =>
-      isRainWeatherCode(hour.weatherCode) || (hour.precipProb ?? 0) > 40 || (hour.precip ?? 0) > 0,
-  );
+  const daytimeRainHours = daytime.filter(isRainSignal);
   const dayHasRain = daytimeRainHours.length > 0;
   if (sample.length === 0) {
     const fallbackCloud = day.weatherCode === 1 ? 30 : day.weatherCode === 2 ? 70 : 100;
@@ -681,15 +682,15 @@ function getDailyVisualSummary(day: DailyForecast, hourly: HourlyPoint[]) {
     sample.reduce((sum, hour) => sum + (hour.cloudCover ?? 0), 0) / sample.length,
   );
   const thunderHours = sample.filter((hour) => [95, 96, 99].includes(hour.weatherCode));
-  const snowHours = sample.filter((hour) => [71, 73, 75, 77, 85, 86].includes(hour.weatherCode));
-  const rainHours = sample.filter((hour) => isRainWeatherCode(hour.weatherCode));
+  const snowHours = sample.filter((hour) => isSnowCode(hour.weatherCode));
+  const rainHours = sample.filter(isRainSignal);
 
   if (thunderHours.length >= Math.ceil(sample.length * 0.35)) {
     return { code: 95, cloudCover: 100, label: weatherLabel(95, 100, true), dayHasRain: true };
   }
 
   if (day.snowSum > 0 || snowHours.length >= Math.ceil(sample.length * 0.35)) {
-    const rainAlongsideSnow = rainHours.some((hour) => hour.precip > 0 || hour.precipProb >= 40);
+    const rainAlongsideSnow = rainHours.length > 0;
     return {
       code: 73,
       cloudCover: 100,
@@ -802,6 +803,18 @@ function ForecastRow({
         ? "Tomorrow"
         : date.toLocaleDateString(undefined, { weekday: "short" });
   const md = `${date.getMonth() + 1}/${date.getDate()}`;
+  const sameDayHours = hourly.filter((hour) => localDateKey(hour.time) === day.date);
+  const rainHour = (hour: HourlyPoint) =>
+    ![71, 73, 75, 77, 85, 86].includes(hour.weatherCode) &&
+    (isRainWeatherCode(hour.weatherCode) || hour.precip >= 0.005 || (hour.precipProb ?? 0) >= 40 && hour.temp > 36);
+  const daylightRain = sameDayHours.filter((hour) => hour.isDay && rainHour(hour));
+  const overnightRain = sameDayHours.filter((hour) => !hour.isDay && rainHour(hour));
+  const rainTiming = {
+    daylightAmount: daylightRain.reduce((sum, hour) => sum + hour.precip, 0),
+    daylightChance: Math.max(0, ...daylightRain.map((hour) => hour.precipProb ?? 0)),
+    overnightAmount: overnightRain.reduce((sum, hour) => sum + hour.precip, 0),
+    overnightChance: Math.max(0, ...overnightRain.map((hour) => hour.precipProb ?? 0)),
+  };
   const snowPossible = day.snowSum > 0 || [71, 73, 75, 77, 85, 86].includes(day.weatherCode) || visual.code === 73;
   const rainPossible = visual.dayHasRain;
 
@@ -847,7 +860,7 @@ function ForecastRow({
       {open && (
         <div className="px-4 sm:px-12 pb-4 text-xs text-muted-foreground space-y-3">
           <p className="text-foreground/80 text-sm">
-            {forecastNarrative(day, { code: visual.code, cloudCover: visual.cloudCover }, units)}
+            {forecastNarrative(day, { code: visual.code, cloudCover: visual.cloudCover }, units, rainTiming)}
           </p>
           <p>
             High {formatTemperature(day.tMax, units)} · Low {formatTemperature(day.tMin, units)} · Liquid precip{" "}

@@ -177,6 +177,12 @@ export function forecastNarrative(
   d: DailyForecast,
   override?: { code?: number; cloudCover?: number },
   units: "imperial" | "metric" = "imperial",
+  rainTiming?: {
+    daylightAmount: number;
+    daylightChance: number;
+    overnightAmount: number;
+    overnightChance: number;
+  },
 ): string {
   const code = override?.code ?? d.weatherCode;
   const cloud = override?.cloudCover ?? 0;
@@ -186,22 +192,35 @@ export function forecastNarrative(
   const lowF = Math.round(d.tMin);
   const high = Math.round(convertTemp(d.tMax));
   const low = Math.round(convertTemp(d.tMin));
-  const precipAmount = units === "metric"
-    ? `${(d.precipSum * 25.4).toFixed(1)} mm`
-    : `${d.precipSum.toFixed(2)} in`;
+  const daylightAmount = rainTiming?.daylightAmount ?? d.precipSum;
+  const daylightChance = rainTiming?.daylightChance ?? d.precipProb;
+  const overnightAmount = rainTiming?.overnightAmount ?? 0;
+  const overnightChance = rainTiming?.overnightChance ?? 0;
   let precip = "";
-  if (d.precipSum >= 0.5) {
-    precip = ` Heavy rainfall expected (${precipAmount} total).`;
-  } else if (d.precipSum >= 0.1) {
-    precip = ` Periods of rain likely (${precipAmount}).`;
-  } else if ((d.precipProb ?? 0) >= 40) {
-    precip = ` Scattered showers possible.`;
-  } else if (isRainWeatherCode(code)) {
-    precip = ` Rain is possible during the day.`;
+  if (daylightAmount >= 0.5) {
+    const amount = units === "metric"
+      ? `${(daylightAmount * 25.4).toFixed(1)} mm`
+      : `${daylightAmount.toFixed(2)} in`;
+    precip = ` Heavy rainfall expected during daylight (${amount}).`;
+  } else if (daylightAmount >= 0.1) {
+    const amount = units === "metric"
+      ? `${(daylightAmount * 25.4).toFixed(1)} mm`
+      : `${daylightAmount.toFixed(2)} in`;
+    precip = ` Periods of rain likely during daylight (${amount}).`;
+  } else if (daylightChance >= 40) {
+    precip = ` Rain is possible during daylight hours.`;
+  } else if (overnightAmount >= 0.1 || overnightChance >= 15) {
+    precip = overnightAmount > 0
+      ? ` Rain is possible in the early morning or late night (${units === "metric" ? `${(overnightAmount * 25.4).toFixed(1)} mm` : `${overnightAmount.toFixed(2)} in`} overnight).`
+      : ` Rain is possible in the early morning or late night.`;
+  } else if (daylightAmount > 0) {
+    precip = ` A little daytime rain is possible.`;
   } else if ((d.precipProb ?? 0) >= 15) {
-    precip = ` Slight chance of a passing shower.`;
+    precip = ` A slight shower chance remains.`;
+  } else if (isRainWeatherCode(code)) {
+    precip = ` Rain is possible during daylight hours.`;
   } else {
-    precip = ` Dry conditions throughout the day.`;
+    precip = ` Dry during daylight hours.`;
   }
   let temp = "";
   if (highF - lowF >= 25) temp = " Big diurnal swing — bundle up after sunset.";
