@@ -135,7 +135,13 @@ export default function HourlyGraph({ hours }: { hours: HourlyPoint[] }) {
   }
 
   const active = GRAPH_MODES.find((m) => m.key === mode) ?? GRAPH_MODES[0];
-  const stepX = W / (hours.length - 1);
+  const wallTimes = hours.map((hour) => {
+    const parts = parseLocalDateTime(hour.time);
+    return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
+  });
+  const firstTime = wallTimes[0]!;
+  const timeSpan = Math.max(1, wallTimes[wallTimes.length - 1]! - firstTime);
+  const xPositions = wallTimes.map((time) => ((time - firstTime) / timeSpan) * W);
   const values = hours.map((hour) => convertGraphValue(active.value(hour), mode, units));
   const unit = graphUnit(mode, units);
   const vMin = Math.min(...values);
@@ -144,8 +150,8 @@ export default function HourlyGraph({ hours }: { hours: HourlyPoint[] }) {
   const min = mode === "rain" || mode === "uv" ? 0 : vMin - pad;
   const max = Math.max(min + 1, vMax + pad);
   const y = (v: number) => 10 + (1 - (v - min) / (max - min)) * 60;
-  const path = values.map((v, i) => `${i === 0 ? "M" : "L"} ${i * stepX} ${y(v)}`).join(" ");
-  const areaPath = `${path} L ${(hours.length - 1) * stepX} 75 L 0 75 Z`;
+  const path = values.map((v, i) => `${i === 0 ? "M" : "L"} ${xPositions[i]} ${y(v)}`).join(" ");
+  const areaPath = `${path} L ${W} 75 L 0 75 Z`;
   const maxPrecip = Math.max(0.02, ...hours.map((h) => h.precip));
   const hover = hoverIdx !== null ? hours[hoverIdx] : null;
   const hoverValue = hoverIdx !== null ? values[hoverIdx] : null;
@@ -192,8 +198,11 @@ export default function HourlyGraph({ hours }: { hours: HourlyPoint[] }) {
           onMouseMove={(e) => {
             const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
             const x = ((e.clientX - rect.left) / rect.width) * W;
-            const idx = Math.round(x / stepX);
-            setHoverIdx(Math.max(0, Math.min(hours.length - 1, idx)));
+            let closest = 0;
+            for (let i = 1; i < xPositions.length; i++) {
+              if (Math.abs(xPositions[i]! - x) < Math.abs(xPositions[closest]! - x)) closest = i;
+            }
+            setHoverIdx(closest);
           }}
         >
           <defs>
@@ -241,8 +250,10 @@ export default function HourlyGraph({ hours }: { hours: HourlyPoint[] }) {
             if (h.precip < 0.005) return null;
             const ratio = h.precip / maxPrecip;
             const barH = Math.max(3, ratio * 22);
-            const barW = stepX * 0.55;
-            const x = i * stepX - barW / 2;
+            const previousGap = i > 0 ? xPositions[i]! - xPositions[i - 1]! : xPositions[1]! - xPositions[0]!;
+            const nextGap = i < hours.length - 1 ? xPositions[i + 1]! - xPositions[i]! : previousGap;
+            const barW = Math.max(0.7, Math.min(previousGap, nextGap) * 0.55);
+            const x = xPositions[i]! - barW / 2;
             const barY = 95 - barH;
             return (
               <rect
@@ -254,7 +265,7 @@ export default function HourlyGraph({ hours }: { hours: HourlyPoint[] }) {
                 fill={SNOW_CODES.has(h.weatherCode) ? "url(#snowFill)" : "url(#rainFill)"}
                 rx="0.5"
                 style={{
-                  transformOrigin: `${i * stepX}px 95px`,
+                  transformOrigin: `${xPositions[i]}px 95px`,
                   animation: `rainGrow 600ms ease-out ${i * 30}ms both`,
                 }}
               />
@@ -263,8 +274,8 @@ export default function HourlyGraph({ hours }: { hours: HourlyPoint[] }) {
 
           {hoverIdx !== null && (
             <line
-              x1={hoverIdx * stepX}
-              x2={hoverIdx * stepX}
+              x1={xPositions[hoverIdx]}
+              x2={xPositions[hoverIdx]}
               y1="5"
               y2="95"
               stroke="var(--muted-foreground)"
@@ -277,7 +288,7 @@ export default function HourlyGraph({ hours }: { hours: HourlyPoint[] }) {
           {values.map((v, i) => (
             <circle
               key={i}
-              cx={i * stepX}
+              cx={xPositions[i]}
               cy={y(v)}
               r={hoverIdx === i ? 1.7 : 0.9}
               fill={active.color}
@@ -296,7 +307,7 @@ export default function HourlyGraph({ hours }: { hours: HourlyPoint[] }) {
           <div
             className="pointer-events-none absolute top-0 px-3 py-2 rounded-lg bg-popover border border-border shadow-lg text-xs whitespace-nowrap z-10"
             style={{
-              left: `${(hoverIdx / Math.max(1, hours.length - 1)) * 100}%`,
+              left: `${xPositions[hoverIdx]}%`,
               transform: `translate(-50%, 0)`,
             }}
           >
@@ -326,13 +337,23 @@ export default function HourlyGraph({ hours }: { hours: HourlyPoint[] }) {
           </div>
         )}
       </div>
-      <div className="mt-2 flex justify-between text-[10px] font-mono text-muted-foreground">
+      <div className="relative mt-2 h-4 text-[10px] font-mono text-muted-foreground">
         {hours
           .filter((_, i) => i % 4 === 0 || i === hours.length - 1)
           .map((h, i) => {
             const { hour: hr } = parseLocalDateTime(h.time);
+            const originalIndex = hours.indexOf(h);
+            const isFirst = originalIndex === 0;
+            const isLast = originalIndex === hours.length - 1;
             return (
-              <span key={i}>
+              <span
+                key={i}
+                className="absolute"
+                style={{
+                  left: `${xPositions[originalIndex]}%`,
+                  transform: isFirst ? "translateX(0)" : isLast ? "translateX(-100%)" : "translateX(-50%)",
+                }}
+              >
                 {hr === 0 ? "12a" : hr > 12 ? `${hr - 12}p` : hr === 12 ? "12p" : `${hr}a`}
               </span>
             );
