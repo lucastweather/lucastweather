@@ -37,6 +37,7 @@ export type EnsembleResult = {
     tMax: number;
     tMin: number;
     precipSum: number;
+    snowSum: number;
     precipProb: number;
     sunrise?: string;
     sunset?: string;
@@ -49,6 +50,7 @@ export type EnsembleResult = {
     weatherCode: number;
     windSpeed: number;
     windGust: number;
+    windDirection: number;
     apparent: number;
     humidity: number;
     dewPoint: number;
@@ -345,6 +347,7 @@ export async function buildEnsembleForecast(
     weatherCode: h.weatherCode,
     windSpeed: h.windSpeed,
     windGust: h.windGust,
+    windDirection: h.windDirection,
     apparent: apparentTemp(h.temp, h.humidity, h.windSpeed),
     humidity: h.humidity,
     dewPoint: h.dewPoint,

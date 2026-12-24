@@ -1,20 +1,22 @@
 import { useEffect } from "react";
 import { Link, useLocation } from "@tanstack/react-router";
-import { Cloud, Map, ShieldAlert, Heart, Moon, Sun, Crown } from "lucide-react";
+import { Cloud, Map, ShieldAlert, Heart, Moon, Sun, Crown, House, CalendarDays } from "lucide-react";
 import CitySearch from "./CitySearch";
-import { useCity } from "@/lib/city-store";
+import { useCity, useHomeCity } from "@/lib/city-store";
 import { updatePreferences, usePreferences } from "@/lib/preferences";
 
 const tabs = [
   { to: "/", label: "Weather", icon: Cloud },
   { to: "/radar", label: "Radar & Maps", icon: Map },
   { to: "/alerts", label: "Alerts", icon: ShieldAlert },
+  { to: "/climate", label: "Climate", icon: CalendarDays },
   { to: "/premium", label: "Premium", icon: Crown },
   { to: "/", hash: "donate", label: "Donate", icon: Heart },
 ] as const;
 
 export default function Header() {
-  const [city] = useCity();
+  const [city, setCity] = useCity();
+  const [home, setHome] = useHomeCity();
   const loc = useLocation();
   const { theme, units } = usePreferences();
 
@@ -41,6 +43,15 @@ export default function Header() {
         </div>
 
         <nav className="flex items-center gap-1.5 flex-wrap ml-auto">
+          <button
+            type="button"
+            onClick={() => home ? setCity(home) : setHome(city)}
+            title={home ? `Go to home: ${home.name}` : `Set ${city.name} as home`}
+            className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-[13px] font-semibold text-muted-foreground hover:text-foreground hover:bg-accent/70 border border-border"
+          >
+            <House className="size-4" />
+            <span className="hidden md:inline">{home ? "Home" : "Set home"}</span>
+          </button>
           {tabs.map(({ to, label, icon: Icon, ...linkProps }) => {
             const active = label === "Donate"
               ? loc.hash.includes("donate")

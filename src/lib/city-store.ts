@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { GeoResult } from "./weather";
 
 const KEY = "lucast-city-v1";
+const HOME_KEY = "lucast-home-city-v1";
 
 const DEFAULT: GeoResult = {
   id: 5128581,
@@ -58,4 +59,41 @@ export function useCity(): [GeoResult, (c: GeoResult) => void] {
     };
   }, []);
   return [city, setCity];
+}
+
+export function getHomeCity(): GeoResult | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(HOME_KEY);
+    return raw ? JSON.parse(raw) as GeoResult : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setHomeCity(city: GeoResult) {
+  if (typeof window !== "undefined") localStorage.setItem(HOME_KEY, JSON.stringify(city));
+  homeListeners.forEach((listener) => listener(city));
+}
+
+const homeListeners: Array<(city: GeoResult | null) => void> = [];
+
+export function useHomeCity(): [GeoResult | null, (city: GeoResult | null) => void] {
+  const [home, setHome] = useState<GeoResult | null>(null);
+  useEffect(() => {
+    const listener = (city: GeoResult | null) => setHome(city);
+    homeListeners.push(listener);
+    setHome(getHomeCity());
+    return () => {
+      const index = homeListeners.indexOf(listener);
+      if (index >= 0) homeListeners.splice(index, 1);
+    };
+  }, []);
+  return [home, (city) => {
+    if (city) setHomeCity(city);
+    else {
+      if (typeof window !== "undefined") localStorage.removeItem(HOME_KEY);
+      homeListeners.forEach((listener) => listener(null));
+    }
+  }];
 }

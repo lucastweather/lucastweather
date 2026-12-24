@@ -48,6 +48,7 @@ export type HourlyPoint = {
   weatherCode: number;
   windSpeed: number;
   windGust: number;
+  windDirection: number;
   apparent: number;
   humidity: number;
   dewPoint: number;

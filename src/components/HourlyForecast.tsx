@@ -50,6 +50,7 @@ export default function HourlyForecast({
               i === 0 ? "Now" : `${hr === 0 ? 12 : hr > 12 ? hr - 12 : hr}${hr < 12 ? "a" : "p"}`;
             const showPrecip = h.precipProb > 40;
             const gust = h.windGust ?? h.windSpeed;
+            const direction = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round((h.windDirection ?? 0) / 45) % 8];
             const isNow = i === 0;
             return (
               <div
@@ -57,7 +58,7 @@ export default function HourlyForecast({
                 className={`chip chip-hover flex flex-col items-center gap-1 px-3 py-3 min-w-[68px] cursor-default ${
                   isNow ? "border-primary/50 bg-primary/10" : ""
                 }`}
-                title={`${weatherLabel(visual.weatherCode, visual.cloudCover, visual.isDay)} · ${formatTemperature(h.temp, units)}${showPrecip ? " · Rain" : ""} · ${formatWind(h.windSpeed, units)} wind · ${formatWind(gust, units)} gusts`}
+                title={`${weatherLabel(visual.weatherCode, visual.cloudCover, visual.isDay)} · ${formatTemperature(h.temp, units)}${showPrecip ? " · Rain" : ""} · ${formatWind(h.windSpeed, units)} wind from ${direction} · ${formatWind(gust, units)} gusts`}
               >
                 <div
                   className={`text-[10px] font-mono uppercase tracking-wider ${
@@ -77,6 +78,7 @@ export default function HourlyForecast({
                   {showPrecip ? "Rain" : ""}
                 </div>
                 <div className="text-[10px] font-mono text-muted-foreground/80">G {Math.round(units === "metric" ? gust * 1.60934 : gust)}</div>
+                <div className="text-[10px] font-mono text-muted-foreground/80">{direction}</div>
               </div>
             );
           })}

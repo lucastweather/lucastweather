@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AlertsRouteImport } from './routes/alerts'
+import { Route as ClimateRouteImport } from './routes/climate'
 import { Route as NewsRouteImport } from './routes/news'
 import { Route as PremiumRouteImport } from './routes/premium'
 import { Route as RadarRouteImport } from './routes/radar'
@@ -26,6 +27,11 @@ const IndexRoute = IndexRouteImport.update({
 const AlertsRoute = AlertsRouteImport.update({
   id: '/alerts',
   path: '/alerts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ClimateRoute = ClimateRouteImport.update({
+  id: '/climate',
+  path: '/climate',
   getParentRoute: () => rootRouteImport,
 } as any)
 const NewsRoute = NewsRouteImport.update({
@@ -62,6 +68,7 @@ const ApiPublicDonateRoute = ApiPublicDonateRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/alerts': typeof AlertsRoute
+  '/climate': typeof ClimateRoute
   '/news': typeof NewsRouteWithChildren
   '/premium': typeof PremiumRoute
   '/radar': typeof RadarRoute
@@ -72,6 +79,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/alerts': typeof AlertsRoute
+  '/climate': typeof ClimateRoute
   '/news': typeof NewsRouteWithChildren
   '/premium': typeof PremiumRoute
   '/radar': typeof RadarRoute
@@ -83,6 +91,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/alerts': typeof AlertsRoute
+  '/climate': typeof ClimateRoute
   '/news': typeof NewsRouteWithChildren
   '/premium': typeof PremiumRoute
   '/radar': typeof RadarRoute
@@ -95,6 +104,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/alerts'
+    | '/climate'
     | '/news'
     | '/premium'
     | '/radar'
@@ -105,6 +115,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/alerts'
+    | '/climate'
     | '/news'
     | '/premium'
     | '/radar'
@@ -115,6 +126,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/alerts'
+    | '/climate'
     | '/news'
     | '/premium'
     | '/radar'
@@ -126,6 +138,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AlertsRoute: typeof AlertsRoute
+  ClimateRoute: typeof ClimateRoute
   NewsRoute: typeof NewsRouteWithChildren
   PremiumRoute: typeof PremiumRoute
   RadarRoute: typeof RadarRoute
@@ -147,6 +160,13 @@ declare module '@tanstack/react-router' {
       path: '/alerts'
       fullPath: '/alerts'
       preLoaderRoute: typeof AlertsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/climate': {
+      id: '/climate'
+      path: '/climate'
+      fullPath: '/climate'
+      preLoaderRoute: typeof ClimateRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/news': {
@@ -207,6 +227,7 @@ const NewsRouteWithChildren = NewsRoute._addFileChildren(NewsRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AlertsRoute: AlertsRoute,
+  ClimateRoute: ClimateRoute,
   NewsRoute: NewsRouteWithChildren,
   PremiumRoute: PremiumRoute,
   RadarRoute: RadarRoute,

@@ -49,6 +49,7 @@ import WeatherNews from "@/components/WeatherNews";
 import AirQualityPanel from "@/components/AirQualityPanel";
 import SunMoonPanel from "@/components/SunMoonPanel";
 import DonationForm from "@/components/DonationForm";
+import TideForecast from "@/components/TideForecast";
 import { formatDistance, formatPrecipitation, formatPressure, formatTemperature, formatWind, toDisplayTemperature, usePreferences } from "@/lib/preferences";
 
 export const Route = createFileRoute("/")({
@@ -312,6 +313,8 @@ function WeatherPage() {
       {/* Air quality + pollen */}
       <AirQualityPanel lat={city.latitude} lon={city.longitude} />
 
+      <TideForecast lat={city.latitude} lon={city.longitude} />
+
       {/* Daily activity recommendations */}
       {data && (
         <DailyRecommendations current={currentWeather ?? data.current} today={data.daily[0]} cityName={city.name} />
@@ -350,11 +353,11 @@ function WeatherPage() {
           current={currentWeather ?? undefined}
         />
       </div>
-      {/* 16-day forecast */}
+      {/* ECMWF-centered 10-day forecast; Premium extends the horizon to 16 days. */}
       <section className="panel p-6">
         <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
           <h2 className="text-lg font-semibold">
-            {data?.isPremium ? "16-Day Forecast" : "10-Day Forecast"}
+            {data?.isPremium ? "16-Day ECMWF Ensemble Forecast" : "10-Day ECMWF Ensemble Forecast"}
           </h2>
           {data?.isPremium && data.daily.length < 16 ? (
             <span className="text-[10px] text-warning">
